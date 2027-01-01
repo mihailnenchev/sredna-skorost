@@ -147,6 +147,8 @@ function handleFix(f) {
 function startGps() {
   if (NATIVE) { try { AndroidBridge.start(); } catch (e) {} return render(); }
   if (!navigator.geolocation) { ui.gps = 'none'; return render(); }
+  if (ui.gps === 'paused') ui.gps = 'wait';
+  ui.lastMoveAt = Date.now();
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = navigator.geolocation.watchPosition(p => {
     const c = p.coords, now = Date.now();
@@ -417,6 +419,7 @@ function render() {
   if (ui.gps === 'none') pill(g, 'bad', L('Този браузър няма GPS', 'This browser has no GPS'));
   else if (ui.gps === 'denied') pill(g, 'bad', NATIVE ? L('Няма достъп до местоположението. Разреши го от настройките на телефона.', 'No access to location. Allow it in the phone settings.') : L('Няма достъп до местоположението. Разреши го от настройките на браузъра.', 'No access to location. Allow it in the browser settings.'));
   else if (ui.gps === 'off') pill(g, 'bad', L('GPS на телефона е изключен', 'Phone GPS is off'));
+  else if (ui.gps === 'paused') pill(g, 'warn', L('Спряно. Докосни за продължение.', 'Stopped. Tap to continue.'));
   else if (ui.gps === 'wait') pill(g, '', L('Търся GPS…', 'Looking for GPS…'));
   else if (stale) pill(g, 'warn', L('Няма GPS сигнал', 'No GPS signal'));
   else if (E.rt.weak) pill(g, 'warn', L(`Слаб GPS: ±${fmt(ui.acc)} м`, `Weak GPS: ±${fmt(ui.acc)} m`));
@@ -512,7 +515,8 @@ function render() {
     : L('Ако километражът на колата показва повече от приложението, въведи разликата в проценти (например 4), за да съвпадат. Средните се смятат винаги с истинската скорост.', 'If the car speedometer shows more than the app, enter the difference in percent (for example 4) to make them match. Averages always use the true speed.');
   $('data-status').textContent = ui.data === 'load' ? L('Проверявам…', 'Checking…') : ui.data.startsWith('err:') ? L(`Не успях да проверя за нови списъци (${ui.data.slice(4)}).`, `Could not check for new lists (${ui.data.slice(4)}).`)
     : L(`Списъците се проверяват за обновление веднъж на ден. Отсечки: версия ${SEC_VER || '–'}. Камери: версия ${CAM_VER || '–'}.`, `The lists are checked for updates once a day. Sections: version ${SEC_VER || '–'}. Cameras: version ${CAM_VER || '–'}.`);
-  if (NATIVE) renderNative();
+  if (NATIVE) renderNative(); else renderWeb();
+  if (pip.on) drawPip(v, stale);
   document.querySelectorAll('#tol-unit button').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === S.tol.unit));
   $('tol-help').textContent = S.tol.v > 0 ? L(`При ограничение 90 ще предупреждавам над ${fmt(Engine.eff(S, 90), 1)} км/ч средна.`, `With a limit of 90 the warning comes above an average of ${fmt(Engine.eff(S, 90), 1)} km/h.`) : L('Без толеранс: предупреждавам точно над ограничението. Стойността я решаваш ти.', 'No tolerance: the warning comes right above the limit. The value is your decision.');
 
@@ -707,13 +711,58 @@ function renderNative() {
 }
 // Спира приложението, когато колата стои дълго или Bluetooth се е разкачил
 function autoStop() {
-  if (!NATIVE || !S.autoStop || S.active || S.mark) return;
+  if (!S.autoStop || S.active || S.mark) return;
   const now = Date.now(), still = !(E.rt.speed > 2) || now - ui.lastFixAt > 10000;
+  if (!NATIVE) {   // в браузъра: спира само GPS, за да не хаби батерия; продължава се с докосване
+    if (watchId != null && now - ui.lastMoveAt > IDLE_STOP) { navigator.geolocation.clearWatch(watchId); watchId = null; ui.gps = 'paused'; archiveTrip(); save(); renderLists(); }
+    return;
+  }
   if (now - ui.lastMoveAt > IDLE_STOP || (ui.carGoneAt && now - ui.carGoneAt > 60000 && still)) {
     archiveTrip(); save();
     try { AndroidBridge.stop(); } catch (e) {}
     ui.lastMoveAt = now; ui.carGoneAt = 0;
   }
+}
+
+/* ---------- В браузъра: плаващо прозорче чрез „картина в картината“ (опитно) ---------- */
+const pip = { on: false, cv: null, video: null, err: '' };
+const pipOk = () => !!(document.pictureInPictureEnabled && HTMLCanvasElement.prototype.captureStream);
+function drawPip(v, stale) {
+  const b = bubble(v), g = pip.cv.getContext('2d'), w = pip.cv.width, h = pip.cv.height;
+  g.fillStyle = b.state === 'bad' ? '#c8102e' : b.state === 'warn' ? '#a85d00' : b.state === 'ok' ? '#0b6b43' : '#101513';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '800 120px sans-serif'; g.fillText(stale ? '–' : b.big, w / 2, h * 0.42);
+  g.font = '600 40px sans-serif'; g.fillText(b.small, w / 2, h * 0.82);
+}
+async function pipToggle() {
+  pip.err = '';
+  try {
+    if (pip.on) { await document.exitPictureInPicture(); return; }
+    if (!pip.cv) {
+      pip.cv = document.createElement('canvas'); pip.cv.width = 360; pip.cv.height = 240;
+      pip.video = document.createElement('video'); pip.video.muted = true; pip.video.playsInline = true;
+      pip.video.srcObject = pip.cv.captureStream(5);
+      pip.video.addEventListener('leavepictureinpicture', () => { pip.on = false; render(); });
+    }
+    drawPip(E.view(Date.now()), false);
+    await pip.video.play();
+    await pip.video.requestPictureInPicture();
+    pip.on = true;
+  } catch (e) { pip.on = false; pip.err = e.message || String(e); }
+  render();
+}
+function renderWeb() {
+  const ok = pipOk();
+  $('ov').disabled = !ok;
+  $('ov').setAttribute('aria-pressed', pip.on);
+  $('ov').textContent = pip.on ? L('Прозорче: вкл.', 'Window: on') : L('Прозорче: изкл.', 'Window: off');
+  $('ov-help').textContent = !ok ? L('Този браузър не поддържа плаващо прозорче. В приложението за Android работи.', 'This browser does not support a floating window. It works in the Android app.')
+    : pip.err ? L(`Прозорчето не се отвори (${pip.err}).`, `The window did not open (${pip.err}).`)
+    : L('Опитно: малко прозорче със скоростта и средната, което стои над другите приложения. Браузърът може да спре GPS, когато минеш в друго приложение; тогава числата в прозорчето замръзват. Сигурният вариант е приложението за Android.', 'Experimental: a small window with the speed and the average that stays above other apps. The browser may stop GPS when you switch apps; the numbers in the window then freeze. The Android app is the reliable option.');
+  $('autostop').setAttribute('aria-pressed', !!S.autoStop);
+  $('autostop').textContent = S.autoStop ? L('Автоматично спиране: вкл.', 'Auto stop: on') : L('Автоматично спиране: изкл.', 'Auto stop: off');
+  $('autostop-help').textContent = L('Спира GPS след 15 минути без движение, за да пази батерията. Не спира, докато си в отсечка. Продължаваш с докосване на надписа за GPS горе.', 'Stops GPS after 15 minutes without movement to save battery. It never stops inside a section. Continue by tapping the GPS label at the top.');
 }
 if (NATIVE) {
   $('native-set').hidden = false;
@@ -728,6 +777,11 @@ if (NATIVE) {
   try { if (AndroidBridge.hasVoice()) bgVoice = {}; } catch (e) {}
   if (S.sound) soundOn();
 } else {
+  $('native-set').hidden = false;
+  document.querySelectorAll('.native-only').forEach(el => { el.hidden = true; });
+  $('ov').addEventListener('click', pipToggle);
+  $('autostop').addEventListener('click', () => { S.autoStop = !S.autoStop; ui.lastMoveAt = Date.now(); save(); render(); });
+  $('gps').addEventListener('click', () => { if (ui.gps === 'paused') startGps(); });
   $('apk').hidden = false;
   $('apk-link').href = APK_URL;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

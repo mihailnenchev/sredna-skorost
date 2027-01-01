@@ -122,3 +122,4 @@ details[open] summary { margin-bottom: 4px; }
 .note a { color: var(--accent); }
 #map { width: 100%; display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: manipulation; }
 #upd a { color: var(--accent); font-weight: 700; }
+.native-only[hidden] { display: none !important; }

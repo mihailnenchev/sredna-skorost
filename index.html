@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <main>
@@ -133,15 +133,15 @@
         <p class="muted" data-en="While you drive, asks OpenStreetMap for the road speed limit and warns when you exceed it. Needs internet. The data comes from volunteers and may be missing or wrong.">Докато караш, пита OpenStreetMap какво е ограничението на пътя и предупреждава, ако го превишиш. Иска интернет. Данните са от доброволци и може да липсват или да са грешни.</p>
       </div>
       <div class="field" id="native-set" hidden>
-        <span class="label" data-en="Window over navigation">Прозорче върху навигацията</span>
+        <span class="label" data-en="Floating window">Плаващо прозорче</span>
         <div class="row"><button class="chip" id="ov" aria-pressed="false">Прозорче: изкл.</button></div>
-        <div class="seg" id="ov-size"><button data-big="0" data-en="Small">Малко</button><button data-big="1" data-en="Large">Голямо</button></div>
-        <div class="row"><button class="chip" id="ov-cam" aria-pressed="false"></button></div>
+        <div class="seg native-only" id="ov-size"><button data-big="0" data-en="Small">Малко</button><button data-big="1" data-en="Large">Голямо</button></div>
+        <div class="row native-only"><button class="chip" id="ov-cam" aria-pressed="false"></button></div>
         <p class="muted" id="ov-help"></p>
-        <span class="label" data-en="Start from the car’s Bluetooth">Пускане от Bluetooth на колата</span>
-        <p class="muted" id="bt-help"></p>
-        <div class="row"><button class="btn ghost" id="bt-pick">Избери Bluetooth на колата</button><button class="btn ghost" id="bt-off" hidden data-en="Turn off">Изключи</button></div>
-        <div class="row" id="bt-list"></div>
+        <span class="label native-only" data-en="Start from the car’s Bluetooth">Пускане от Bluetooth на колата</span>
+        <p class="muted native-only" id="bt-help"></p>
+        <div class="row native-only"><button class="btn ghost" id="bt-pick">Избери Bluetooth на колата</button><button class="btn ghost" id="bt-off" hidden data-en="Turn off">Изключи</button></div>
+        <div class="row native-only" id="bt-list"></div>
         <span class="label" data-en="Auto stop">Автоматично спиране</span>
         <div class="row"><button class="chip" id="autostop" aria-pressed="false"></button></div>
         <p class="muted" id="autostop-help"></p>
@@ -201,9 +201,9 @@
   <div id="hud-in"><b id="hud-v">–</b><span id="hud-s"></span></div>
   <div id="hud-bar"><button class="chip" id="hud-flip">Обърни</button><button class="chip" id="hud-close">Затвори</button></div>
 </div>
-<script src="sections.js?v=8"></script>
-<script src="cameras.js?v=8"></script>
-<script src="engine.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="sections.js?v=9"></script>
+<script src="cameras.js?v=9"></script>
+<script src="engine.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
