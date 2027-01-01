@@ -1,0 +1,171 @@
+// Логиката без екран: приема GPS точки и смята скорост, пътуване и отсечки.
+// Работи и в браузър, и в Node (за тестове).
+const Engine = (() => {
+  const rad = Math.PI / 180;
+  const hav = (a, b) => {
+    const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * 6371000 * Math.asin(Math.sqrt(h));
+  };
+  const bearing = (a, b) => {
+    const y = Math.sin((b.lon - a.lon) * rad) * Math.cos(b.lat * rad);
+    const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lon - a.lon) * rad);
+    return (Math.atan2(y, x) / rad + 360) % 360;
+  };
+  const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  // Най-близката точка от отсечката a→b до p: разстояние в метри и дял u по отсечката (0..1)
+  const segClosest = (a, b, p) => {
+    const k = Math.cos(p.lat * rad) * 111320, m = 111320;
+    const ax = (a.lon - p.lon) * k, ay = (a.lat - p.lat) * m, bx = (b.lon - p.lon) * k, by = (b.lat - p.lat) * m;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const u = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    return { d: Math.hypot(ax + u * dx, ay + u * dy), u };
+  };
+
+  const fresh = () => ({
+    trip: { startT: null, lastT: null, dist: 0, moving: 0 },
+    odo: 0,            // метри, само расте
+    active: null,      // { id, tIn, odoIn } докато сме в отсечка
+    mark: null,        // ръчно отбелязан вход
+    markLim: 140,
+    own: [],           // собствени отсечки
+    osm: { t: 0, list: [] },
+    log: []
+  });
+
+  const MAX_ACC = 60;        // по-неточни точки се пропускат
+  const MOVING = 0.8;        // м/с, под това се брои за престой
+  const TRIP_START = 2.2;    // м/с, пътуването тръгва само над ~8 км/ч
+  const TRIP_GAP = 30 * 60e3;
+
+  function create(S) {
+    const rt = { fix: null, speed: null, brg: null, cand: {}, weak: false };
+    const sections = () => S.own.concat(S.osm.list);
+    const byId = id => sections().find(s => s.id === id);
+
+    // Следи най-близкото доближаване до точка P; връща момента на преминаване, щом започнем да се отдалечаваме
+    function approach(key, P, seg) {
+      const here = hav(seg.f, P);
+      const { d, u } = seg.prev ? segClosest(seg.prev, seg.f, P) : { d: here, u: 1 };
+      const R = 45 + Math.min(seg.f.acc || 0, 30);
+      let c = rt.cand[key];
+      if (d < R && (!c || d < c.min)) {
+        c = rt.cand[key] = {
+          min: d,
+          t: seg.prev ? seg.prev.t + u * (seg.f.t - seg.prev.t) : seg.f.t,
+          odo: seg.prevOdo + u * (S.odo - seg.prevOdo)
+        };
+      }
+      if (c && here > c.min + 20) { delete rt.cand[key]; return c; }
+      return null;
+    }
+
+    function finish(s, a, c, ev) {
+      const time = (c.t - a.tIn) / 1000, dist = s.len || (c.odo - a.odoIn);
+      const e = { t: c.t, name: s.name, limit: s.limit || null, dist, time, avg: dist / time * 3.6, approx: !s.len || s.src === 'own' };
+      S.log.unshift(e); S.log.length = Math.min(S.log.length, 50);
+      S.active = null; rt.cand = {};
+      ev.push({ type: 'exit', s, e });
+    }
+
+    function detect(seg, ev) {
+      const f = seg.f;
+      if (S.active) {
+        const a = S.active, s = byId(a.id);
+        if (!s) { S.active = null; return; }
+        const c = approach('out', s.to, seg);
+        if (c && c.t > a.tIn + 5000) return finish(s, a, c, ev);
+        const trav = S.odo - a.odoIn, cap = s.len ? s.len * 1.3 + 500 : hav(s.from, s.to) * 3 + 2000;
+        if (trav > cap || f.t - a.tIn > 2 * 3600e3) { S.active = null; rt.cand = {}; ev.push({ type: 'abandon', s }); }
+        return;
+      }
+      for (const s of sections()) {
+        const key = 'in' + s.id;
+        if (Math.abs(f.lat - s.from.lat) > 0.01 || Math.abs(f.lon - s.from.lon) > 0.02) { delete rt.cand[key]; continue; }
+        const c = approach(key, s.from, seg);
+        if (!c) continue;
+        const brg = seg.prev && hav(seg.prev, f) >= 3 ? bearing(seg.prev, f) : rt.brg;
+        if (brg != null && s.brg != null && angDiff(brg, s.brg) > (s.tol || 80)) continue;   // насрещна посока или пресичане
+        S.active = { id: s.id, tIn: c.t, odoIn: c.odo }; rt.cand = {};
+        ev.push({ type: 'enter', s });
+        return;
+      }
+    }
+
+    function onFix(f) {
+      const ev = [];
+      if (!((f.acc ?? 0) <= MAX_ACC)) { rt.weak = true; return ev; }
+      rt.weak = false;
+      if (S.trip.lastT && f.t - S.trip.lastT > TRIP_GAP) S.trip = fresh().trip;
+      const prev = rt.fix, seg = { f, prev: null, prevOdo: S.odo };
+      if (prev) {
+        const dt = (f.t - prev.t) / 1000;
+        if (dt <= 0) return ev;
+        const d = hav(prev, f), vCalc = d / dt;
+        if (vCalc > 70) { rt.fix = f; return ev; }                 // скок на GPS (над 250 км/ч)
+        const own = f.speed != null && f.speed >= 0 && dt < 5;      // скорост от самия приемник
+        const v = own ? f.speed : vCalc;
+        rt.speed = v;
+        const moving = v > MOVING && (own || d > Math.min(f.acc || 0, 15) * 0.5);
+        if (moving) { S.odo += d; if (d >= 3) rt.brg = bearing(prev, f); }
+        if (!S.trip.startT && moving && v > TRIP_START) S.trip.startT = prev.t;
+        if (S.trip.startT) { if (moving) { S.trip.dist += d; S.trip.moving += dt; } S.trip.lastT = f.t; }
+        if (dt <= 20) seg.prev = prev;
+      }
+      rt.fix = f;
+      detect(seg, ev);
+      return ev;
+    }
+
+    function view(now) {
+      const t = S.trip, total = t.startT ? (t.lastT - t.startT) / 1000 : 0;
+      const out = {
+        speed: rt.speed == null ? null : (rt.speed > MOVING ? rt.speed * 3.6 : 0),
+        trip: { dist: t.dist, time: total, avgM: t.moving > 0 ? t.dist / t.moving * 3.6 : null, avgA: total > 0 ? t.dist / total * 3.6 : null },
+        sec: null, near: null, last: S.log[0] || null
+      };
+      const a = S.active, s = a && byId(a.id);
+      if (s) {
+        const trav = S.odo - a.odoIn, el = Math.max(0, (now - a.tIn) / 1000), avg = el > 2 ? trav / el * 3.6 : null;
+        const v = { s, el, trav, avg, frac: s.len ? Math.min(1, trav / s.len) : null, status: 'none', target: null, left: null };
+        if (s.limit && avg != null) {
+          if (s.len) {
+            const minT = s.len / (s.limit / 3.6), rem = Math.max(0, s.len - trav);
+            v.left = rem;
+            if (el >= minT || avg <= s.limit) v.status = 'ok';
+            else { v.status = 'bad'; v.target = rem / (minT - el) * 3.6; }   // с каква скорост до края, за да излезем точно на ограничението
+          } else v.status = avg > s.limit ? 'bad' : 'ok';
+        }
+        out.sec = v;
+      } else if (rt.fix) {
+        let best = null;
+        for (const s of sections()) { const d = hav(rt.fix, s.from); if (d < 30000 && (!best || d < best.d)) best = { s, d }; }
+        out.near = best;
+      }
+      return out;
+    }
+
+    function markIn() {
+      if (!rt.fix) return false;
+      S.mark = { from: { lat: rt.fix.lat, lon: rt.fix.lon }, t: rt.fix.t, odo: S.odo, brg: rt.brg };
+      return true;
+    }
+    function markOut() {
+      const m = S.mark, f = rt.fix;
+      if (!m || !f) return { err: 'nofix' };
+      const len = S.odo - m.odo, time = (f.t - m.t) / 1000;
+      if (len < 200 || time <= 0) return { err: 'short' };
+      const to = { lat: f.lat, lon: f.lon };
+      const s = { id: 'm' + f.t, name: 'Моя отсечка ' + (S.own.length + 1), limit: S.markLim, from: m.from, to, len, brg: m.brg ?? bearing(m.from, to), tol: 80, src: 'own' };
+      S.own.push(s); S.mark = null;
+      const e = { t: f.t, name: s.name, limit: s.limit, dist: len, time, avg: len / time * 3.6, approx: true };
+      S.log.unshift(e); S.log.length = Math.min(S.log.length, 50);
+      return { s, e };
+    }
+    const resetTrip = () => { S.trip = fresh().trip; };
+
+    return { S, rt, onFix, view, markIn, markOut, resetTrip, sections };
+  }
+  return { create, fresh, hav, bearing, angDiff };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
