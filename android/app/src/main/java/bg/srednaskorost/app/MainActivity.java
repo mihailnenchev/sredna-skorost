@@ -21,11 +21,15 @@ import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +48,8 @@ public class MainActivity extends Activity {
     private volatile boolean voice;
     private volatile boolean ttsReady;
     private volatile String lang = "bg";
+    private String pendingSave;                       // backup text waiting for the user to pick where to save it
+    private ValueCallback<Uri[]> pendingPick;         // the page is waiting for a file to load
     private ToneGenerator tone;
 
     @Override
@@ -67,6 +73,20 @@ public class MainActivity extends Activity {
                 Uri u = request.getUrl();
                 if ("file".equals(u.getScheme())) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (pendingPick != null) pendingPick.onReceiveValue(null);
+                pendingPick = callback;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 11);
+                } catch (Exception e) {
+                    pendingPick = null;
+                    callback.onReceiveValue(null);
+                }
                 return true;
             }
         });
@@ -109,6 +129,25 @@ public class MainActivity extends Activity {
             voice = r >= TextToSpeech.LANG_AVAILABLE;
         } catch (RuntimeException e) { voice = false; }
         js("window.__nativeVoice&&window.__nativeVoice(" + voice + ")");
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (code == 11) {
+            if (pendingPick != null) pendingPick.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            pendingPick = null;
+        } else if (code == 10) {
+            boolean ok = false;
+            String text = pendingSave;
+            pendingSave = null;
+            if (uri != null && text != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null) { out.write(text.getBytes(StandardCharsets.UTF_8)); ok = true; }
+                } catch (Exception ignored) { }
+            }
+            js("window.__nativeSaved&&window.__nativeSaved(" + ok + ")");
+        }
     }
 
     /** Stops measuring and closes the app. */
@@ -194,7 +233,37 @@ public class MainActivity extends Activity {
         public boolean hasVoice() { return voice; }
 
         @JavascriptInterface
-        public void setLang(String l) { lang = "en".equals(l) ? "en" : "bg"; main.post(MainActivity.this::applyLang); }
+        public void setLang(String l) {
+            lang = "en".equals(l) ? "en" : "bg";
+            prefs().edit().putString("lang", lang).apply();
+            main.post(MainActivity.this::applyLang);
+            LocationService.update(null, null, null, null);
+        }
+
+        @JavascriptInterface
+        public String version() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+        }
+
+        /** Lets the user choose where to save a text file (the backup); the page hears the outcome via __nativeSaved. */
+        @JavascriptInterface
+        public void saveFile(String name, String text) {
+            main.post(() -> {
+                pendingSave = text;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), 10);
+                } catch (Exception e) {
+                    pendingSave = null;
+                    js("window.__nativeSaved&&window.__nativeSaved(false)");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean camBtn() { return prefs().getBoolean("camBtn", false); }
+
+        @JavascriptInterface
+        public void camBtnSet(boolean on) { prefs().edit().putBoolean("camBtn", on).apply(); LocationService.update(null, null, null, null); }
 
         @JavascriptInterface
         public void stop() { main.post(MainActivity.this::stopAll); }

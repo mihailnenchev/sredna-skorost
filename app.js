@@ -32,9 +32,9 @@ function validData(d) {
     && Array.isArray(d.cameras) && d.cameras.length >= 50 && d.cameras.length <= 5000
     && d.cameras.every(c => Array.isArray(c) && c.length === 3 && c.every(n => typeof n === 'number'));
 }
-function useData(d) {   // по-новите от двете: вградените или изтеглените
+function useData(d, fresh) {   // по-новите от двете: вградените или изтеглените; запазеното копие печели само ако е по-ново
   if (!validData(d)) return false;
-  if (d.sectionsVersion >= SEC_VER) { BUILTIN = d.sections; SEC_VER = d.sectionsVersion; }
+  if (fresh ? d.sectionsVersion >= SEC_VER : d.sectionsVersion > SEC_VER) { BUILTIN = d.sections; SEC_VER = d.sectionsVersion; }
   if (d.camerasVersion >= CAM_VER) { CAMS = d.cameras; CAM_VER = d.camerasVersion; }
   return true;
 }
@@ -50,14 +50,17 @@ const E = Engine.create(S, BUILTIN, CAMS);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', hud: false, lastMoveAt: Date.now(), carGoneAt: 0 };
+const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', hud: false, newVer: '', bkMsg: '', tripSum: null, tripSumUntil: 0, lastMoveAt: Date.now(), carGoneAt: 0 };
 const fmt = (n, d = 0) => n.toLocaleString(LOC(), { maximumFractionDigits: d });
 const km = m => fmt(m / 1000, m < 10000 ? 2 : 1);
+const tripSecs = t => !t.secs ? L('без отсечки', 'no sections') : L(`${t.secs} ${t.secs === 1 ? 'отсечка' : 'отсечки'}, ${t.over ? t.over + ' над ограничението' : 'всички под ограничението'}, най-висока средна ${fmt(t.max, 1)}`, `${t.secs} ${t.secs === 1 ? 'section' : 'sections'}, ${t.over ? t.over + ' over the limit' : 'all under the limit'}, highest average ${fmt(t.max, 1)}`);
 const clock = sec => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = x => String(x).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pill = (el, cls, text) => { el.className = 'pill' + (cls ? ' ' + cls : ''); el.textContent = text; };
 const markMsg = (text, sec) => { ui.markMsg = text; ui.markMsgUntil = Date.now() + sec * 1000; };
 // Показаната скорост с корекцията на потребителя (за да съвпада с километража); сметките ползват истинската
+// Име на отсечка на избрания език (английските имена идват от източника на данните)
+const nm = s => S.lang === 'en' ? (s.en || (BUILTIN.find(b => b.name === s.name) || {}).en || s.name) : s.name;
 const shown = v => v * (1 + (S.corr || 0) / 100);
 
 /* ---------- Език ---------- */
@@ -103,7 +106,10 @@ function soundOn() {   // вика се от натискане, иначе бр
 function archiveTrip() {
   const t = S.trip;
   if (t.startT && t.dist >= 500) {
-    S.trips.unshift({ t: t.startT, dist: t.dist, time: (t.lastT - t.startT) / 1000, moving: t.moving });
+    const secs = S.log.filter(e => e.t >= t.startT && e.t <= t.lastT + 1000);
+    const trip = { t: t.startT, dist: t.dist, time: (t.lastT - t.startT) / 1000, moving: t.moving, secs: secs.length,
+      over: secs.filter(e => (e.lim || e.limit) && e.avg > (e.lim || e.limit)).length, max: secs.reduce((m, e) => Math.max(m, e.avg), 0) };
+    S.trips.unshift(trip); ui.tripSum = trip; ui.tripSumUntil = Date.now() + 30000;
     S.trips.length = Math.min(S.trips.length, 200);
   }
   E.resetTrip();
@@ -130,7 +136,7 @@ function handleFix(f) {
   roadLimit(f); roadWatch(f);
   if (NATIVE && now - statusAt > 1000) {   // текстът в известието, докато екранът е заключен
     const v = E.view(f.t), x = v.sec, b = bubble(v);
-    const text = x ? `${x.s.name}: ${L('средна', 'average')} ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? L(' при ограничение ', ' with limit ') + x.s.limit : ''}` : `${L('Скорост', 'Speed')} ${b.big} ${KMH()}`;
+    const text = x ? `${nm(x.s)}: ${L('средна', 'average')} ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? L(' при ограничение ', ' with limit ') + x.s.limit : ''}` : `${L('Скорост', 'Speed')} ${b.big} ${KMH()}`;
     if (text !== statusText || b.big + b.small !== bubbleText) {
       statusText = text; bubbleText = b.big + b.small; statusAt = now;
       try { AndroidBridge.update(text, b.big, b.small, b.state); } catch (e) {}
@@ -154,6 +160,8 @@ window.__nativeFix = (lat, lon, acc, speed, t) => handleFix({ lat, lon, acc, spe
 window.__nativeGps = state => { ui.gps = state; render(); };
 window.__nativeVoice = has => { bgVoice = has ? {} : null; render(); };
 // Bluetooth на колата се е разкачил или свързал отново
+// Бутонът „камера“ в плаващото прозорче
+window.__nativeAddCam = () => { if (E.addCam(road.limit)) { say(L('Камерата е записана.', 'Camera saved.'), 1); redraw(); } };
 window.__nativeCar = connected => { ui.carGoneAt = connected ? 0 : Date.now(); };
 function onEvent(e) {
   const lim = e.s && e.s.limit ? L(` Ограничение ${e.s.limit}.`, ` Limit ${e.s.limit}.`) : '';
@@ -161,7 +169,7 @@ function onEvent(e) {
   if (e.type === 'ahead') {
     ui.flashUntil = Date.now() + 60000;
     const d = fmt(Math.round(e.d / 50) * 50), d2 = fmt(Math.round(e.d / 100) * 100);
-    ui.flash = L(`Наближаваш „${e.s.name}“: след около ${d} м.`, `Approaching “${e.s.name}”: in about ${d} m.`);
+    ui.flash = L(`Наближаваш „${nm(e.s)}“: след около ${d} м.`, `Approaching “${nm(e.s)}”: in about ${d} m.`);
     say(L(`След ${d2} метра започва отсечка за средна скорост.`, `Average speed section starts in ${d2} metres.`) + lim, 1, 660);
   }
   if (e.type === 'enter') { ui.done = null; ui.flash = ''; ui.status = 'none'; ui.endSaid = ''; try { navigator.vibrate?.(200); } catch (x) {} say(L('Влизаш в отсечка.', 'Entering a section.') + lim, 1); }
@@ -235,7 +243,7 @@ async function loadData(force) {
     const res = await fetch(DATA_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
-    if (!useData(d)) throw new Error('format');
+    if (!useData(d, true)) throw new Error('format');
     try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) {}
     S.dataAt = Date.now(); ui.data = '';
     E.setData(BUILTIN, CAMS); save(); renderLists();
@@ -262,6 +270,144 @@ function roadWatch(f) {   // предупреждава след 5 секунд�
   if (!lim || v <= lim || S.active) { road.overSince = 0; return; }
   if (!road.overSince) road.overSince = f.t;
   if (f.t - road.overSince >= 5000 && f.t - road.saidAt > 120000) { road.saidAt = f.t; say(L(`Караш над ограничението от ${road.limit}.`, `You are over the ${road.limit} limit.`), 2, 1200); }
+}
+
+/* ---------- Тема: системна, светла, тъмна или тъмна между залез и изгрев ---------- */
+// Изгрев и залез в минути UTC за дадена дата и място (приблизително, до няколко минути)
+function sunTimes(date, lat, lon) {
+  const r = Math.PI / 180, n = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - Date.UTC(date.getUTCFullYear(), 0, 0)) / 864e5);
+  const decl = -23.44 * Math.cos(2 * Math.PI / 365 * (n + 10)) * r, B = 2 * Math.PI * (n - 81) / 364;
+  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+  const cosH = (Math.sin(-0.833 * r) - Math.sin(lat * r) * Math.sin(decl)) / (Math.cos(lat * r) * Math.cos(decl));
+  const H = Math.acos(Math.max(-1, Math.min(1, cosH))) / r, noon = 720 - 4 * lon - eot;
+  return { rise: noon - 4 * H, set: noon + 4 * H };
+}
+function applyTheme(now) {
+  let t = S.theme || 'auto';
+  if (t === 'sun') {
+    const d = new Date(now), p = E.rt.fix || { lat: 42.7, lon: 23.3 }, s = sunTimes(d, p.lat, p.lon), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+    t = m > s.rise && m < s.set ? 'light' : 'dark';
+  }
+  const el = document.documentElement;
+  if (t === 'auto') delete el.dataset.theme; else if (el.dataset.theme !== t) el.dataset.theme = t;
+}
+
+/* ---------- Резервно копие ---------- */
+function backupText() {
+  return JSON.stringify({ app: 'sredna-skorost', v: 1, t: Date.now(), own: S.own, myCams: S.myCams, lims: S.lims, log: S.log, trips: S.trips,
+    set: { tol: S.tol, vehicle: S.vehicle, corr: S.corr, lang: S.lang, theme: S.theme, cams: S.cams, road: !!S.road, markLim: S.markLim } });
+}
+function restoreBackup(text) {
+  const num = x => typeof x === 'number' && isFinite(x), pt = p => p && num(p.lat) && num(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
+  const str = (x, n) => typeof x === 'string' && x.length <= n, lim = x => x == null || (num(x) && x > 0 && x <= 200);
+  let d;
+  try { d = JSON.parse(text); } catch (e) { return L('Файлът не е копие от това приложение.', 'The file is not a backup from this app.'); }
+  if (!d || d.app !== 'sredna-skorost' || d.v !== 1) return L('Файлът не е копие от това приложение.', 'The file is not a backup from this app.');
+  const arr = x => Array.isArray(x) ? x.slice(0, 1000) : [];
+  let n = { own: 0, cams: 0, log: 0, trips: 0 };
+  for (const s of arr(d.own)) {
+    if (!s || !str(s.id, 40) || !str(s.name, 200) || !pt(s.from) || !pt(s.to) || !lim(s.limit) || !(s.len == null || (num(s.len) && s.len > 0))) continue;
+    if (S.own.some(o => o.id === s.id)) continue;
+    S.own.push({ id: s.id, name: s.name, limit: s.limit || null, from: { lat: s.from.lat, lon: s.from.lon }, to: { lat: s.to.lat, lon: s.to.lon }, len: s.len || null, brg: num(s.brg) ? s.brg : Engine.bearing(s.from, s.to), tol: num(s.tol) ? s.tol : 80, src: 'own' }); n.own++;
+  }
+  for (const c of arr(d.myCams)) {
+    if (!pt(c) || !lim(c.limit) || S.myCams.some(o => Engine.hav(o, c) < 30)) continue;
+    S.myCams.push({ lat: c.lat, lon: c.lon, limit: c.limit || null, brg: num(c.brg) ? c.brg : null }); n.cams++;
+  }
+  for (const e of arr(d.log)) {
+    if (!e || !num(e.t) || !str(e.name, 200) || !num(e.dist) || !num(e.time) || !num(e.avg) || !lim(e.limit) || S.log.some(o => o.t === e.t && o.name === e.name)) continue;
+    S.log.push({ t: e.t, name: e.name, limit: e.limit || null, lim: num(e.lim) ? e.lim : null, dist: e.dist, time: e.time, avg: e.avg, approx: !!e.approx }); n.log++;
+  }
+  for (const t of arr(d.trips)) {
+    if (!t || !num(t.t) || !num(t.dist) || !num(t.time) || !num(t.moving) || S.trips.some(o => o.t === t.t)) continue;
+    S.trips.push({ t: t.t, dist: t.dist, time: t.time, moving: t.moving, secs: num(t.secs) ? t.secs : null, over: num(t.over) ? t.over : 0, max: num(t.max) ? t.max : 0 }); n.trips++;
+  }
+  S.log.sort((x, y) => y.t - x.t); S.log.length = Math.min(S.log.length, 500);
+  S.trips.sort((x, y) => y.t - x.t); S.trips.length = Math.min(S.trips.length, 200);
+  if (d.lims && typeof d.lims === 'object') for (const k of Object.keys(d.lims).slice(0, 600)) if (str(k, 60) && num(d.lims[k]) && d.lims[k] > 0 && d.lims[k] <= 200 && BUILTIN.some(b => b.id === k)) S.lims[k] = d.lims[k];
+  const g = d.set || {};
+  if (g.tol && num(g.tol.v) && g.tol.v >= 0 && g.tol.v <= 50 && (g.tol.unit === 'kmh' || g.tol.unit === 'pct')) S.tol = { v: g.tol.v, unit: g.tol.unit };
+  if (['car', 'truck', 'bus', 'motorcycle'].includes(g.vehicle)) S.vehicle = g.vehicle;
+  if (num(g.corr) && g.corr >= -15 && g.corr <= 15) S.corr = g.corr;
+  if (['auto', 'light', 'dark', 'sun'].includes(g.theme)) S.theme = g.theme;
+  E.refresh(); $('tol-v').value = S.tol.v || ''; $('corr').value = S.corr || '';
+  return L(`Заредено: ${n.own} отсечки, ${n.cams} камери, ${n.log} минавания, ${n.trips} пътувания и настройките.`, `Loaded: ${n.own} sections, ${n.cams} cameras, ${n.log} passes, ${n.trips} trips and the settings.`);
+}
+
+/* ---------- Проверка за нова версия на Android приложението ---------- */
+async function checkUpdate() {
+  if (!NATIVE) return;
+  let mine = '';
+  try { mine = AndroidBridge.version(); } catch (e) { return; }
+  const num = v => { const m = /^v?(\d+)\.(\d+)$/.exec(String(v)); return m ? m[1] * 1e6 + +m[2] : null; };
+  if (S.updAt && Date.now() - S.updAt < 24 * 3600e3) { if (num(S.updVer) > num(mine)) ui.newVer = S.updVer.replace(/^v/, ''); return render(); }
+  try {
+    const res = await fetch('https://api.github.com/repos/mihailnenchev/sredna-skorost/releases/latest', { cache: 'no-cache' });
+    if (!res.ok) return;
+    const tag = (await res.json()).tag_name;
+    if (num(tag) == null) return;
+    S.updAt = Date.now(); S.updVer = tag; save();
+    if (num(mine) != null && num(tag) > num(mine)) ui.newVer = tag.replace(/^v/, '');
+  } catch (e) {}
+  render();
+}
+
+/* ---------- Карта: отсечките като линии, камерите като точки, без подложка ---------- */
+const CITIES = [['София', 'Sofia', 42.70, 23.32], ['Пловдив', 'Plovdiv', 42.14, 24.75], ['Варна', 'Varna', 43.21, 27.91], ['Бургас', 'Burgas', 42.50, 27.47], ['Русе', 'Ruse', 43.85, 25.95], ['Стара Загора', 'Stara Zagora', 42.43, 25.63], ['Плевен', 'Pleven', 43.41, 24.62], ['В. Търново', 'V. Tarnovo', 43.08, 25.63], ['Благоевград', 'Blagoevgrad', 42.02, 23.10], ['Видин', 'Vidin', 43.99, 22.87], ['Шумен', 'Shumen', 43.27, 26.92], ['Хасково', 'Haskovo', 41.93, 25.56]];
+const map = { proj: null, pick: null };
+function drawMap() {
+  const cv = $('map'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = Math.round(w * 0.8);
+  if (!w) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; }
+  const zoom = S.mapZoom || 'all', me = E.rt.fix, near = zoom !== 'all' && me;
+  const c = near ? me : { lat: 42.75, lon: 25.4 }, span = near ? (zoom === '10' ? 20000 : 100000) : 560000;   // ширина на картата в метри
+  const k = Math.cos(c.lat * Math.PI / 180) * 111320, sc = w / span;
+  const P = (lat, lon) => [w / 2 + (lon - c.lon) * k * sc, h / 2 - (lat - c.lat) * 111320 * sc];
+  map.proj = P;
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = '600 12px ' + (col('--font-body') || 'sans-serif'); g.textBaseline = 'middle';
+  g.fillStyle = col('--muted');
+  for (const [bg, en, lat, lon] of CITIES) { const [x, y] = P(lat, lon); if (x < -20 || x > w + 20 || y < 0 || y > h) continue; g.globalAlpha = 0.6; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill(); g.fillText(L(bg, en), x + 5, y); g.globalAlpha = 1; }
+  g.lineCap = g.lineJoin = 'round';
+  const act = S.active && S.active.id;
+  for (const s of E.sections().slice().sort((x, y) => (x.id === act) - (y.id === act))) {   // активната се рисува последна, отгоре
+    const on = S.active && S.active.id === s.id, sel = map.pick && map.pick.id === s.id;
+    g.strokeStyle = on ? col('--sign-red') : s.src === 'own' ? col('--warn') : col('--accent'); g.lineWidth = on || sel ? 5 : 3;
+    g.beginPath();
+    if (s.line) for (let i = 0; i < s.line.length; i += 2) { const [x, y] = P(s.line[i], s.line[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    else { g.moveTo(...P(s.from.lat, s.from.lon)); g.lineTo(...P(s.to.lat, s.to.lon)); }
+    g.stroke();
+  }
+  if (S.cams !== false) {
+    g.fillStyle = col('--warn');
+    for (const cm of CAMS) { const [x, y] = P(cm[0], cm[1]); g.beginPath(); g.arc(x, y, near ? 5 : 2.5, 0, 7); g.fill(); }
+    for (const cm of S.myCams) { const [x, y] = P(cm.lat, cm.lon); g.beginPath(); g.arc(x, y, near ? 6 : 3.5, 0, 7); g.fill(); g.strokeStyle = col('--ink'); g.lineWidth = 1.5; g.stroke(); }
+  }
+  if (me) {
+    const [x, y] = P(me.lat, me.lon);
+    g.fillStyle = '#2f7fe0'; g.strokeStyle = '#fff'; g.lineWidth = 2;
+    if (E.rt.brg != null && E.rt.speed > 1) { const b = E.rt.brg * Math.PI / 180; g.save(); g.translate(x, y); g.rotate(b); g.beginPath(); g.moveTo(0, -11); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+    else { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.stroke(); }
+  }
+  document.querySelectorAll('#map-zoom button').forEach(b => b.setAttribute('aria-pressed', b.dataset.z === zoom));
+  $('map-info').textContent = map.pick ? map.pick.text : (zoom !== 'all' && !me ? L('Още няма GPS: показвам цяла България.', 'No GPS yet: showing all of Bulgaria.') : L('Зелено: вградени отсечки, оранжево: твои отсечки и камери, червено: отсечката, в която си. Пътища и подложка няма. Докосни линия или точка за подробности.', 'Green: built-in sections, orange: your sections and cameras, red: the section you are in. There are no roads or background map. Tap a line or a dot for details.'));
+}
+function mapTap(ev) {
+  if (!map.proj) return;
+  const r = $('map').getBoundingClientRect(), tx = ev.clientX - r.left, ty = ev.clientY - r.top;
+  let best = null;
+  const tryPt = (lat, lon, mk) => { const [x, y] = map.proj(lat, lon), d = Math.hypot(x - tx, y - ty); if (d < 26 && (!best || d < best.d)) best = { d, mk }; };
+  for (const s of E.sections()) {
+    const mk = () => ({ id: s.id, text: `${nm(s)} · ${s.limit ? s.limit + ' ' + KMH() : L('без ограничение', 'no limit')}${s.len ? ' · ' + km(s.len) + ' ' + KM() : ''}` });
+    if (s.line) for (let i = 0; i < s.line.length; i += 2) tryPt(s.line[i], s.line[i + 1], mk); else { tryPt(s.from.lat, s.from.lon, mk); tryPt(s.to.lat, s.to.lon, mk); }
+  }
+  const camText = (lim, mine) => ({ id: null, text: `${mine ? L('Твоя камера', 'Your camera') : L('Стационарна камера', 'Fixed camera')}${lim ? L(' · ограничение ', ' · limit ') + lim : ''}` });
+  for (const cm of CAMS) tryPt(cm[0], cm[1], () => camText(cm[2], false));
+  for (const cm of S.myCams) tryPt(cm.lat, cm.lon, () => camText(cm.limit, true));
+  map.pick = best ? best.mk() : null;
+  drawMap();
 }
 
 /* ---------- Рисуване ---------- */
@@ -295,7 +441,7 @@ function render() {
     sec.dataset.state = 'active';
     $('sec-sign').textContent = s.limit || '?';
     $('sec-kicker').textContent = L('В отсечка', 'In section');
-    $('sec-name').textContent = s.name;
+    $('sec-name').textContent = nm(s);
     $('sec-info').textContent = s.len ? L(`${km(x.trav)} от ${km(s.len)} км · остават ${km(Math.max(0, s.len - x.trav))}`, `${km(x.trav)} of ${km(s.len)} km · ${km(Math.max(0, s.len - x.trav))} left`) : L(`${km(x.trav)} км изминати`, `${km(x.trav)} km travelled`);
     live.hidden = false;
     $('sec-avg').textContent = x.avg == null ? '–' : fmt(x.avg, 1);
@@ -311,7 +457,7 @@ function render() {
     sec.dataset.state = 'done';
     $('sec-sign').textContent = done.limit || '?';
     $('sec-kicker').textContent = L('Последна отсечка', 'Last section');
-    $('sec-name').textContent = done.name;
+    $('sec-name').textContent = nm(done);
     $('sec-info').textContent = `${km(done.dist)} ${KM()}${done.approx ? L(' (по GPS)', ' (by GPS)') : ''}`;
     live.hidden = false;
     $('sec-avg').textContent = fmt(done.avg, 1);
@@ -325,9 +471,9 @@ function render() {
     sec.dataset.state = 'idle'; live.hidden = true;
     const n = v.near;
     $('sec-sign').textContent = n && n.s.limit ? n.s.limit : '–';
-    $('sec-kicker').textContent = n ? L('Най-близка отсечка', 'Nearest section') : L('Отсечка', 'Section');
-    $('sec-name').textContent = n ? n.s.name : L('Няма отсечка наблизо', 'No section nearby');
-    $('sec-info').textContent = (now < ui.flashUntil ? ui.flash : '') || (n ? L(`на ${km(n.d)} км по права линия. Ще я засека сам.`, `${km(n.d)} km away in a straight line. It is detected automatically.`) : L('Входът и изходът се засичат автоматично.', 'Entry and exit are detected automatically.'));
+    $('sec-kicker').textContent = n ? (n.ahead ? L('Следваща отсечка', 'Next section') : L('Най-близка отсечка', 'Nearest section')) : L('Отсечка', 'Section');
+    $('sec-name').textContent = n ? nm(n.s) : L('Няма отсечка наблизо', 'No section nearby');
+    $('sec-info').textContent = (now < ui.flashUntil ? ui.flash : '') || (n ? (n.ahead ? L(`напред по пътя ти, на ${km(n.d)} км по права линия.`, `ahead of you, ${km(n.d)} km away in a straight line.`) : L(`на ${km(n.d)} км по права линия. Ще я засека сам.`, `${km(n.d)} km away in a straight line. It is detected automatically.`)) : L('Входът и изходът се засичат автоматично.', 'Entry and exit are detected automatically.'));
   }
 
   const t = v.trip;
@@ -335,6 +481,9 @@ function render() {
   $('t-avg-a').textContent = t.avgA == null ? '–' : fmt(t.avgA, 1) + ' ' + KMH();
   $('t-dist').textContent = km(t.dist) + ' ' + KM();
   $('t-time').textContent = clock(t.time);
+  const ts = ui.tripSum && now < ui.tripSumUntil ? ui.tripSum : null;
+  $('trip-msg').hidden = !ts;
+  if (ts) $('trip-msg').textContent = L(`Записано пътуване: ${km(ts.dist)} км за ${clock(ts.time)}; ${tripSecs(ts)}.`, `Trip saved: ${km(ts.dist)} km in ${clock(ts.time)}; ${tripSecs(ts)}.`);
 
   const mark = $('mark');
   mark.disabled = !E.rt.fix;
@@ -378,6 +527,13 @@ function render() {
   $('note').textContent = NATIVE ? L('Приложението мери и при заключен екран или докато ползваш навигация; спира се от бутона „Спри“ в известието. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.', 'The app keeps measuring with the screen locked or while you use navigation; stop it with the “Спри” button in the notification. Values are indicative and depend on GPS accuracy. The official measurement may differ.')
     : L('Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.', 'Keep the page open and the screen on: the browser stops GPS when the phone locks or you switch apps. Values are indicative and depend on GPS accuracy. The official measurement may differ.');
 
+  applyTheme(now);
+  document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', b.dataset.theme === (S.theme || 'auto')));
+  $('upd').hidden = !ui.newVer;
+  if (ui.newVer) $('upd-link').textContent = L(`Има нова версия ${ui.newVer}. Докосни, за да я свалиш.`, `Version ${ui.newVer} is available. Tap to download.`);
+  $('bk-msg').textContent = ui.bkMsg || L('Копието съдържа твоите отсечки, камери, поправени ограничения, настройки и история. Зареждането добавя към наличното и не трие нищо.', 'The backup holds your sections, cameras, corrected limits, settings and history. Loading adds to what is there and deletes nothing.');
+  if ($('d-map').open) drawMap();
+
   const hud = $('hud');
   hud.hidden = !ui.hud;
   if (ui.hud) {
@@ -392,7 +548,7 @@ function render() {
 }
 function renderLists() {
   $('builtin-note').textContent = BUILTIN.length ? L(`Вградени са ${BUILTIN.length} отсечки по посоки: данни на проекта SrednaBG от ${SEC_VER}, не официална публикация. Ограниченията са тези от проекта за избраното превозно средство. Ако знакът на пътя е друг, поправи числото.`, `${BUILTIN.length} directional sections are built in: data of the SrednaBG project from ${SEC_VER}, not an official publication. Limits are the project's values for the selected vehicle. If the road sign says otherwise, correct the number.`) : '';
-  $('builtin-list').innerHTML = BUILTIN.map(s => `<div class="item"><div><b>${esc(s.name)}</b><span class="muted">${km(s.len)} ${KM()}</span></div><input class="in lim" data-bid="${s.id}" value="${S.lims[s.id] || (s.limits && s.limits[S.vehicle]) || s.limit}" inputmode="numeric" aria-label="${esc(s.name)}"></div>`).join('');
+  $('builtin-list').innerHTML = BUILTIN.map(s => `<div class="item"><div><b>${esc(nm(s))}</b><span class="muted">${km(s.len)} ${KM()}</span></div><input class="in lim" data-bid="${s.id}" value="${S.lims[s.id] || (s.limits && s.limits[S.vehicle]) || s.limit}" inputmode="numeric" aria-label="${esc(s.name)}"></div>`).join('');
   $('own-list').innerHTML = S.own.map((s, i) => `<div class="item"><div class="edit">
       <input class="in" data-i="${i}" data-k="name" value="${esc(s.name)}" aria-label="${L('Име на отсечка', 'Section name')} ${i + 1}">
       <input class="in lim" data-i="${i}" data-k="limit" value="${s.limit || ''}" inputmode="numeric" aria-label="${L('Ограничение в км/ч', 'Limit in km/h')}: ${esc(s.name)}">
@@ -400,16 +556,16 @@ function renderLists() {
   const when = t => new Date(t).toLocaleString(LOC(), { dateStyle: 'short', timeStyle: 'short' });
   $('log').innerHTML = S.log.map(e => {
     const l = e.lim || e.limit, cls = l ? (e.avg > l ? 'bad' : 'ok') : '';
-    return `<div class="item"><div><b>${esc(e.name)}</b><span class="muted">${when(e.t)} · ${km(e.dist)} ${L('км за', 'km in')} ${clock(e.time)}${e.limit ? L(' · лимит ', ' · limit ') + e.limit : ''}</span></div><span class="r ${cls}">${fmt(e.avg, 1)}</span></div>`;
+    return `<div class="item"><div><b>${esc(nm(e))}</b><span class="muted">${when(e.t)} · ${km(e.dist)} ${L('км за', 'km in')} ${clock(e.time)}${e.limit ? L(' · лимит ', ' · limit ') + e.limit : ''}</span></div><span class="r ${cls}">${fmt(e.avg, 1)}</span></div>`;
   }).join('');
   $('mycam-list').innerHTML = S.myCams.map((c, i) => `<div class="item"><div><b>${L('Камера', 'Camera')} ${i + 1}</b><span class="muted">${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}</span></div>
     <input class="in lim" data-cam="${i}" value="${c.limit || ''}" placeholder="${KMH()}" inputmode="numeric" aria-label="${L('Ограничение при камера', 'Limit at camera')} ${i + 1}">
     <button class="x" data-camdel="${i}" aria-label="${L('Изтрий камера', 'Delete camera')} ${i + 1}">×</button></div>`).join('');
   const by = new Map();
   for (const e of S.log) { const s = by.get(e.name) || { n: 0, sum: 0, max: 0, over: 0 }; s.n++; s.sum += e.avg; s.max = Math.max(s.max, e.avg); if ((e.lim || e.limit) && e.avg > (e.lim || e.limit)) s.over++; by.set(e.name, s); }
-  $('stats').innerHTML = [...by].sort((a, b) => b[1].n - a[1].n).map(([name, s]) => `<div class="item"><div><b>${esc(name)}</b><span class="muted">${L(`${s.n} ${s.n === 1 ? 'минаване' : 'минавания'} · най-висока ${fmt(s.max, 1)}${s.over ? ' · над ограничението ' + (s.over === 1 ? '1 път' : s.over + ' пъти') : ''}`, `${s.n} ${s.n === 1 ? 'pass' : 'passes'} · highest ${fmt(s.max, 1)}${s.over ? ' · over the limit ' + (s.over === 1 ? 'once' : s.over + ' times') : ''}`)}</span></div><span class="r">${fmt(s.sum / s.n, 1)}</span></div>`).join('');
+  $('stats').innerHTML = [...by].sort((a, b) => b[1].n - a[1].n).map(([name, s]) => `<div class="item"><div><b>${esc(nm({ name }))}</b><span class="muted">${L(`${s.n} ${s.n === 1 ? 'минаване' : 'минавания'} · най-висока ${fmt(s.max, 1)}${s.over ? ' · над ограничението ' + (s.over === 1 ? '1 път' : s.over + ' пъти') : ''}`, `${s.n} ${s.n === 1 ? 'pass' : 'passes'} · highest ${fmt(s.max, 1)}${s.over ? ' · over the limit ' + (s.over === 1 ? 'once' : s.over + ' times') : ''}`)}</span></div><span class="r">${fmt(s.sum / s.n, 1)}</span></div>`).join('');
   $('stats-wrap').hidden = !by.size;
-  $('trips').innerHTML = S.trips.map(t => `<div class="item"><div><b>${when(t.t)}</b><span class="muted">${km(t.dist)} ${L('км за', 'km in')} ${clock(t.time)}${t.time > 0 ? L(' · с престоите ', ' · with stops ') + fmt(t.dist / t.time * 3.6, 1) : ''}</span></div><span class="r">${t.moving > 0 ? fmt(t.dist / t.moving * 3.6, 1) : '–'}</span></div>`).join('');
+  $('trips').innerHTML = S.trips.map(t => `<div class="item"><div><b>${when(t.t)}</b><span class="muted">${km(t.dist)} ${L('км за', 'km in')} ${clock(t.time)}${t.time > 0 ? L(' · с престоите ', ' · with stops ') + fmt(t.dist / t.time * 3.6, 1) : ''}${t.secs != null ? ' · ' + tripSecs(t) : ''}</span></div><span class="r">${t.moving > 0 ? fmt(t.dist / t.moving * 3.6, 1) : '–'}</span></div>`).join('');
   $('trips-wrap').hidden = !S.trips.length;
   $('log-clear').hidden = !(S.log.length || S.trips.length);
   $('log-export').hidden = !S.log.length;
@@ -479,6 +635,28 @@ $('tol-v').addEventListener('input', e => { const n = Number(e.target.value.trim
 $('tol-unit').addEventListener('click', e => { const b = e.target.closest('[data-unit]'); if (b) { S.tol.unit = b.dataset.unit; save(); render(); } });
 $('corr').value = S.corr || '';
 $('corr').addEventListener('input', e => { const n = Number(e.target.value.trim().replace(',', '.')); S.corr = n >= -15 && n <= 15 ? n : 0; save(); render(); });
+$('theme').addEventListener('click', e => { const b = e.target.closest('[data-theme]'); if (b) { S.theme = b.dataset.theme; save(); render(); } });
+$('map').addEventListener('click', mapTap);
+$('map-zoom').addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) { S.mapZoom = b.dataset.z; map.pick = null; save(); render(); } });
+$('d-map').addEventListener('toggle', () => render());
+$('bk-save').addEventListener('click', () => {
+  const name = 'sredna-skorost-kopie.json', text = backupText();
+  if (NATIVE) { try { AndroidBridge.saveFile(name, text); } catch (e) {} return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+window.__nativeSaved = ok => { ui.bkMsg = ok ? L('Копието е записано.', 'Backup saved.') : L('Копието не беше записано.', 'The backup was not saved.'); render(); };
+$('bk-load').addEventListener('click', () => $('bk-file').click());
+$('bk-file').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  if (f.size > 5e6) { ui.bkMsg = L('Файлът е твърде голям.', 'The file is too large.'); return render(); }
+  const rd = new FileReader();
+  rd.onload = () => { ui.bkMsg = restoreBackup(String(rd.result)); e.target.value = ''; redraw(); };
+  rd.onerror = () => { ui.bkMsg = L('Не успях да прочета файла.', 'Could not read the file.'); render(); };
+  rd.readAsText(f);
+});
 $('hud-open').addEventListener('click', () => { ui.hud = true; render(); });
 $('hud-close').addEventListener('click', () => { ui.hud = false; render(); });
 $('hud-flip').addEventListener('click', () => { S.hudFlip = { v: 'h', h: 'none', none: 'v' }[S.hudFlip || 'v']; save(); render(); });
@@ -510,8 +688,10 @@ $('add').addEventListener('submit', e => {
 let btList = null;
 window.__nativeBt = json => { try { btList = JSON.parse(json); } catch (e) { btList = []; } render(); };
 function renderNative() {
-  let ov = 'off', car = null, big = false;
-  try { ov = AndroidBridge.overlayState(); car = JSON.parse(AndroidBridge.btGet() || 'null'); big = AndroidBridge.overlayBig(); } catch (e) {}
+  let ov = 'off', car = null, big = false, cb = false;
+  try { ov = AndroidBridge.overlayState(); car = JSON.parse(AndroidBridge.btGet() || 'null'); big = AndroidBridge.overlayBig(); cb = AndroidBridge.camBtn(); } catch (e) {}
+  $('ov-cam').setAttribute('aria-pressed', cb);
+  $('ov-cam').textContent = cb ? L('Бутон „камера“ в прозорчето: вкл.', '“Camera” button in the window: on') : L('Бутон „камера“ в прозорчето: изкл.', '“Camera” button in the window: off');
   $('ov').setAttribute('aria-pressed', ov === 'on');
   $('ov').textContent = ov === 'on' ? L('Прозорче: вкл.', 'Window: on') : ov === 'needs' ? L('Прозорче: чака разрешение', 'Window: waiting for permission') : L('Прозорче: изкл.', 'Window: off');
   document.querySelectorAll('#ov-size button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.big === '1') === big));
@@ -542,6 +722,8 @@ if (NATIVE) {
   $('bt-pick').addEventListener('click', () => { try { const j = AndroidBridge.btList(); if (j) window.__nativeBt(j); } catch (e) {} });
   $('bt-off').addEventListener('click', () => { try { AndroidBridge.btSet('', ''); } catch (e) {} btList = null; render(); });
   $('bt-list').addEventListener('click', e => { const b = e.target.closest('[data-bt]'); if (!b || !btList) return; const d = btList[+b.dataset.bt]; try { AndroidBridge.btSet(d.a, d.n || d.a); } catch (x) {} btList = null; render(); });
+  $('ov-cam').addEventListener('click', () => { try { AndroidBridge.camBtnSet(!AndroidBridge.camBtn()); } catch (e) {} render(); });
+  $('upd-link').href = APK_URL;
   $('autostop').addEventListener('click', () => { S.autoStop = !S.autoStop; ui.lastMoveAt = Date.now(); save(); render(); });
   try { if (AndroidBridge.hasVoice()) bgVoice = {}; } catch (e) {}
   if (S.sound) soundOn();
@@ -553,4 +735,4 @@ if (NATIVE) {
 
 let logLen = -1;
 setInterval(() => { autoStop(); render(); if (S.log.length !== logLen) { logLen = S.log.length; renderLists(); } }, 1000);
-applyLang(); render(); renderLists(); startGps(); keepAwake(); loadOsm(false); loadData(false);
+applyLang(); render(); renderLists(); startGps(); keepAwake(); loadOsm(false); loadData(false); checkUpdate();

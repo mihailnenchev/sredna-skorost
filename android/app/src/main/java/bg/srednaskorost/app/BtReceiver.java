@@ -31,13 +31,14 @@ public class BtReceiver extends BroadcastReceiver {
         if (Settings.canDrawOverlays(ctx)) {
             try { ctx.startActivity(open); return; } catch (RuntimeException ignored) { }
         }
+        boolean en = "en".equals(ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString("lang", "bg"));
         try {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel("car", ctx.getString(R.string.channel_car), NotificationManager.IMPORTANCE_HIGH));
             nm.notify(2, new Notification.Builder(ctx, "car")
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle(ctx.getString(R.string.app_name))
-                    .setContentText(ctx.getString(R.string.car_connected))
+                    .setContentTitle(ctx.getString(en ? R.string.app_name_en : R.string.app_name))
+                    .setContentText(ctx.getString(en ? R.string.car_connected_en : R.string.car_connected))
                     .setAutoCancel(true)
                     .setContentIntent(PendingIntent.getActivity(ctx, 2, open, PendingIntent.FLAG_IMMUTABLE))
                     .build());

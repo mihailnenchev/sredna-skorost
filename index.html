@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <main>
@@ -22,6 +22,8 @@
       <span class="pill" id="gps" role="status">Търся GPS…</span>
     </div>
   </header>
+
+  <p class="note" id="upd" hidden><a id="upd-link" href="#"></a></p>
 
   <div class="drive">
     <div class="readout" id="now">
@@ -64,6 +66,7 @@
         <div class="stat"><span class="label" data-en="Distance">Разстояние</span><b id="t-dist">0 км</b></div>
         <div class="stat"><span class="label" data-en="Time">Време</span><b id="t-time">0:00</b></div>
       </div>
+      <p class="muted" id="trip-msg" role="status" hidden></p>
     </div>
 
     <div class="card">
@@ -81,6 +84,13 @@
       <p class="muted" id="cam-add-help"></p>
       <button class="btn ghost wide" id="cam-add" data-en="Camera here">Тук има камера</button>
     </div>
+
+    <details class="card" id="d-map">
+      <summary><span class="label" data-en="Map">Карта</span></summary>
+      <div class="seg" id="map-zoom"><button data-z="10" data-en="20 km around me">20 км около мен</button><button data-z="50" data-en="100 km around me">100 км около мен</button><button data-z="all" data-en="Bulgaria">България</button></div>
+      <canvas id="map" aria-label="Карта на отсечките и камерите"></canvas>
+      <p class="muted" id="map-info" role="status"></p>
+    </details>
 
     <details class="card" id="d-set">
       <summary><span class="label" data-en="Settings">Настройки</span></summary>
@@ -110,6 +120,10 @@
         <p class="muted" id="corr-help"></p>
       </div>
       <div class="field">
+        <span class="label" data-en="Theme">Тема</span>
+        <div class="seg" id="theme"><button data-theme="auto" data-en="System">Системна</button><button data-theme="light" data-en="Light">Светла</button><button data-theme="dark" data-en="Dark">Тъмна</button><button data-theme="sun" data-en="Dark after sunset">Тъмна след залез</button></div>
+      </div>
+      <div class="field">
         <span class="label">Език / Language</span>
         <div class="seg" id="lang"><button data-lang="bg">Български</button><button data-lang="en">English</button></div>
       </div>
@@ -122,6 +136,7 @@
         <span class="label" data-en="Window over navigation">Прозорче върху навигацията</span>
         <div class="row"><button class="chip" id="ov" aria-pressed="false">Прозорче: изкл.</button></div>
         <div class="seg" id="ov-size"><button data-big="0" data-en="Small">Малко</button><button data-big="1" data-en="Large">Голямо</button></div>
+        <div class="row"><button class="chip" id="ov-cam" aria-pressed="false"></button></div>
         <p class="muted" id="ov-help"></p>
         <span class="label" data-en="Start from the car’s Bluetooth">Пускане от Bluetooth на колата</span>
         <p class="muted" id="bt-help"></p>
@@ -135,6 +150,12 @@
         <span class="label" data-en="Lists of sections and cameras">Списъци с отсечки и камери</span>
         <p class="muted" id="data-status"></p>
         <div class="row"><button class="btn ghost" id="data-refresh" data-en="Check now">Провери сега</button></div>
+      </div>
+      <div class="field">
+        <span class="label" data-en="Backup">Резервно копие</span>
+        <p class="muted" id="bk-msg" role="status"></p>
+        <div class="row"><button class="btn ghost" id="bk-save" data-en="Save backup">Запази копие</button><button class="btn ghost" id="bk-load" data-en="Load backup">Зареди копие</button></div>
+        <input type="file" id="bk-file" accept="application/json,.json" hidden>
       </div>
     </details>
 
@@ -180,9 +201,9 @@
   <div id="hud-in"><b id="hud-v">–</b><span id="hud-s"></span></div>
   <div id="hud-bar"><button class="chip" id="hud-flip">Обърни</button><button class="chip" id="hud-close">Затвори</button></div>
 </div>
-<script src="sections.js?v=7"></script>
-<script src="cameras.js?v=7"></script>
-<script src="engine.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="sections.js?v=8"></script>
+<script src="cameras.js?v=8"></script>
+<script src="engine.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

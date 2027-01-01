@@ -202,8 +202,16 @@ const Engine = (() => {
         }
         out.sec = v;
       } else if (rt.fix) {
-        let best = null;
-        for (const s of sections()) { const d = hav(rt.fix, s.from); if (d < 30000 && (!best || d < best.d)) best = { s, d }; }
+        // Докато караме: най-близкият вход напред по посоката ни, на отсечка в същата посока. На място: най-близкият изобщо.
+        const going = rt.brg != null && rt.speed > 3;
+        let best = null, any = null;
+        for (const s of sections()) {
+          const d = hav(rt.fix, s.from);
+          if (d >= 30000) continue;
+          if (!any || d < any.d) any = { s, d, ahead: false };
+          if (going && d > 100 && angDiff(rt.brg, bearing(rt.fix, s.from)) < 50 && (s.brg == null || angDiff(rt.brg, s.brg) <= 90) && (!best || d < best.d)) best = { s, d, ahead: true };
+        }
+        if (!going) best = any;
         out.near = best;
       }
       return out;

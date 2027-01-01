@@ -45,7 +45,7 @@ public class LocationService extends Service implements LocationListener {
 
     // Floating window shown over other apps while ours is in the background
     private LinearLayout bubble;
-    private TextView bubbleBig, bubbleSmall;
+    private TextView bubbleBig, bubbleSmall, bubbleCam;
     private WindowManager.LayoutParams bubbleLp;
 
     /** Called from the web app (any thread): new notification text and floating window content. */
@@ -55,9 +55,10 @@ public class LocationService extends Service implements LocationListener {
             if (b != null) big = b;
             if (sm != null) small = sm;
             if (st != null) state = st;
-            if (t != null && !t.equals(text)) {
-                text = t;
-                if (s != null) s.getSystemService(NotificationManager.class).notify(ID, s.build());
+            boolean changed = t != null && !t.equals(text);
+            if (changed) text = t;
+            if (s != null && (changed || (t == null && b == null && sm == null && st == null))) {   // all null: a setting changed
+                try { s.getSystemService(NotificationManager.class).notify(ID, s.build()); } catch (RuntimeException ignored) { }
             }
             if (s != null) s.syncBubble();
         });
@@ -95,6 +96,27 @@ public class LocationService extends Service implements LocationListener {
                 bubbleSmall.setGravity(Gravity.CENTER);
                 bubble.addView(bubbleBig);
                 bubble.addView(bubbleSmall);
+                // Optional button that records a camera at the current position without opening the app
+                bubbleCam = new TextView(this);
+                bubbleCam.setTextColor(0xFFFFFFFF);
+                bubbleCam.setTextSize(14);
+                bubbleCam.setTypeface(Typeface.DEFAULT_BOLD);
+                bubbleCam.setGravity(Gravity.CENTER);
+                bubbleCam.setPadding(dp(10), dp(8), dp(10), dp(8));
+                GradientDrawable camBg = new GradientDrawable();
+                camBg.setCornerRadius(dp(10));
+                camBg.setStroke(dp(1), 0xFFFFFFFF);
+                bubbleCam.setBackground(camBg);
+                LinearLayout.LayoutParams camLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                camLp.topMargin = dp(6);
+                bubbleCam.setLayoutParams(camLp);
+                bubbleCam.setOnClickListener(v -> {
+                    MainActivity a = MainActivity.current;
+                    if (a != null) a.js("window.__nativeAddCam&&window.__nativeAddCam()");
+                    bubbleCam.setText("✓");
+                    MAIN.postDelayed(() -> { if (bubbleCam != null) bubbleCam.setText(""); if (current != null) current.syncBubble(); }, 1500);
+                });
+                bubble.addView(bubbleCam);
                 if (bubbleLp == null) {
                     bubbleLp = new WindowManager.LayoutParams(
                             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -133,7 +155,11 @@ public class LocationService extends Service implements LocationListener {
                 });
                 wm.addView(bubble, bubbleLp);
             }
-            boolean large = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getBoolean("big", false);
+            android.content.SharedPreferences sp = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
+            boolean large = sp.getBoolean("big", false);
+            bubbleCam.setVisibility(sp.getBoolean("camBtn", false) ? View.VISIBLE : View.GONE);
+            if (!"✓".contentEquals(bubbleCam.getText())) bubbleCam.setText("en".equals(sp.getString("lang", "bg")) ? "+ camera" : "+ камера");
+
             bubbleBig.setTextSize(large ? 46 : 30);
             bubbleSmall.setTextSize(large ? 19 : 13);
             bubbleBig.setText(big);
@@ -155,17 +181,19 @@ public class LocationService extends Service implements LocationListener {
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
     }
 
+    private boolean english() { return "en".equals(getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString("lang", "bg")); }
+
     private Notification build() {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, LocationService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(getString(R.string.app_name))
-                .setContentText(text != null ? text : getString(R.string.tracking))
+                .setContentTitle(getString(english() ? R.string.app_name_en : R.string.app_name))
+                .setContentText(text != null ? text : getString(english() ? R.string.tracking_en : R.string.tracking))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+                .addAction(new Notification.Action.Builder(null, getString(english() ? R.string.stop_en : R.string.stop), stop).build())
                 .build();
     }
 

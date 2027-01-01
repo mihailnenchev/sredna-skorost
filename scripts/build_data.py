@@ -63,6 +63,38 @@ def clean(text):
     return text
 
 
+def simplify(line, tol=40.0):
+    """Douglas-Peucker in metres: keeps the shape for drawing with far fewer points."""
+    if len(line) < 3:
+        return line
+    a, b = line[0], line[-1]
+    k = math.cos(math.radians(a[0])) * 111320.0
+    ax, ay, bx, by = a[1] * k, a[0] * 111320.0, b[1] * k, b[0] * 111320.0
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    worst, at = 0.0, 0
+    for i in range(1, len(line) - 1):
+        px, py = line[i][1] * k, line[i][0] * 111320.0
+        u = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2)) if l2 else 0.0
+        d = math.hypot(px - ax - u * dx, py - ay - u * dy)
+        if d > worst:
+            worst, at = d, i
+    if worst <= tol:
+        return [a, b]
+    return simplify(line[:at + 1], tol)[:-1] + simplify(line[at:], tol)
+
+
+def latin(z):
+    """English name from the source's own transliteration, or None when it has none."""
+    try:
+        parts = [z["road_latin"], z["start"]["settlement_latin"], z["end"]["settlement_latin"]]
+        if not all(isinstance(p, str) and re.fullmatch(r"[A-Za-z0-9 .,()/+-]{1,60}", p) for p in parts):
+            return None
+        return f"{parts[0]}: {parts[1]} → {parts[2]}"
+    except (KeyError, TypeError):
+        return None
+
+
 def sections(path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -97,7 +129,10 @@ def sections(path):
             if not 30 <= n <= 140:
                 die(f"{zid}: bad limit {n}")
             limits[v] = n
+        flat = [round(c, 5) for p in simplify(line) for c in p]
+        en = latin(z)
         out.append({
+            **({"en": en} if en else {}), "line": flat,
             "id": "b-" + zid,
             "name": f"{clean(z['road'])}: {clean(z['start']['settlement'])} → {clean(z['end']['settlement'])}",
             "limit": limits["car"], "limits": limits,
