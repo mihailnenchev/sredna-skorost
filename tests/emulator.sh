@@ -35,7 +35,7 @@ drive 433 1500
 adb exec-out screencap -p > out/3-background.png
 adb shell dumpsys window windows | grep -E "Window\{[^}]* $PKG\}" > out/overlay.txt || true
 adb shell dumpsys notification --noredact > out/notifications-full.txt 2>&1
-grep -A25 "pkg=$PKG" out/notifications-full.txt | grep -E 'android.title|android.text|tickerText' > out/notification.txt || true
+grep -A80 "pkg=$PKG" out/notifications-full.txt | grep -E 'android\.(title|text|bigText)=' > out/notification.txt || true
 cat out/notification.txt
 
 adb shell am start -W -n $PKG/.MainActivity > /dev/null 2>&1
