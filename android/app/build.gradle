@@ -1,0 +1,42 @@
+plugins { id 'com.android.application' }
+
+// The web app in the repository root is the single source: it is copied into the APK at build time.
+def webDir = layout.buildDirectory.dir('webassets').get().asFile
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+
+android {
+    namespace 'bg.srednaskorost.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'bg.srednaskorost.app'
+        minSdk 26
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.${runNumber}"
+    }
+    // One fixed key so every build can be installed over the previous one without losing saved sections.
+    // It lives in the repository on purpose; it is not a secret and protects nothing else.
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('signing/app.keystore')
+            storePassword 'srednaskorost'
+            keyAlias 'app'
+            keyPassword 'srednaskorost'
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.shared; minifyEnabled false }
+        debug { signingConfig signingConfigs.shared }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { main { assets.srcDirs += webDir } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+tasks.register('copyWeb', Copy) {
+    from(rootProject.file('..')) { include 'index.html', 'style.css', 'sections.js', 'engine.js', 'app.js', 'icon.svg' }
+    into new File(webDir, 'www')
+    // Local asset URLs must not carry the cache-busting query used on the website
+    filesMatching('index.html') { filter { it.replaceAll(/\?v=\d+/, '') } }
+}
+preBuild.dependsOn copyWeb

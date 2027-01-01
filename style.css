@@ -91,3 +91,5 @@ details[open] summary { margin-bottom: 4px; }
   .big { font-size: clamp(72px, 22vh, 170px); }
   .readout { padding: 10px 16px; }
 }
+.item > .lim { max-width: 76px; flex: none; }
+#d-builtin summary { padding: 4px 0; }

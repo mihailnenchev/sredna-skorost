@@ -7,9 +7,13 @@ const OSM_QUERY = '[out:json][timeout:60];area["ISO3166-1"="BG"][admin_level=2]-
 const OSM_MAX_AGE = 7 * 24 * 3600e3;
 const MARK_HELP = 'Ако отсечката я няма в картата, отбележи входа и изхода ѝ веднъж. Следващия път ще се засича сама.';
 
+// В Android приложението GPS и звукът идват от телефона, не от браузъра
+const NATIVE = !!window.AndroidBridge;
 let S = Engine.fresh();
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.trip) S = Object.assign(S, j); } catch (e) {}
-const E = Engine.create(S);
+const BUILTIN = typeof BUILTIN_SECTIONS !== 'undefined' ? BUILTIN_SECTIONS : [];
+if (!S.lims) S.lims = {};
+const E = Engine.create(S, BUILTIN);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
@@ -39,30 +43,46 @@ function beep(n, freq) {
 }
 function say(text, beeps = 1, freq = 880) {
   if (!S.sound) return;
+  if (NATIVE) { try { AndroidBridge.say(text, beeps); } catch (e) {} return; }
   beep(beeps, freq);
   if (!bgVoice) return;
   try { const u = new SpeechSynthesisUtterance(text); u.voice = bgVoice; u.lang = bgVoice.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
 }
 function soundOn() {   // вика се от натискане, иначе браузърът не пуска звук
+  if (NATIVE) { actx = actx || {}; return; }
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
 }
 
 /* ---------- GPS ---------- */
-let watchId = null;
+let watchId = null, statusText = '', statusAt = 0;
+function handleFix(f) {
+  const now = Date.now();
+  ui.gps = 'ok'; ui.acc = f.acc; ui.lastFixAt = now;
+  const ev = E.onFix(f);
+  for (const e of ev) onEvent(e);
+  watchStatus(f.t);
+  if (NATIVE && now - statusAt > 2000) {   // текстът в известието, докато екранът е заключен
+    const v = E.view(f.t), x = v.sec;
+    const text = x ? `${x.s.name}: средна ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? ' при ограничение ' + x.s.limit : ''}` : `Скорост ${v.speed == null ? '–' : fmt(v.speed)} км/ч`;
+    if (text !== statusText) { statusText = text; statusAt = now; try { AndroidBridge.status(text); } catch (e) {} }
+  }
+  save(); render();
+}
 function startGps() {
+  if (NATIVE) { try { AndroidBridge.start(); } catch (e) {} return render(); }
   if (!navigator.geolocation) { ui.gps = 'none'; return render(); }
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = navigator.geolocation.watchPosition(p => {
     const c = p.coords, now = Date.now();
     const t = Math.abs(p.timestamp - now) < 60000 ? p.timestamp : now;   // някои браузъри дават странен часовник
-    ui.gps = 'ok'; ui.acc = c.accuracy; ui.lastFixAt = now;
-    const ev = E.onFix({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed, t });
-    for (const e of ev) onEvent(e);
-    watchStatus(now);
-    save(); render();
+    handleFix({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, speed: c.speed, t });
   }, err => { ui.gps = err.code === 1 ? 'denied' : 'wait'; render(); },
   { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
+// Вика се от Android при всяка GPS точка; скорост -1 значи, че приемникът не я дава
+window.__nativeFix = (lat, lon, acc, speed, t) => handleFix({ lat, lon, acc, speed: speed < 0 ? null : speed, t });
+window.__nativeGps = state => { ui.gps = state; render(); };
+window.__nativeVoice = has => { bgVoice = has ? {} : null; render(); };
 function onEvent(e) {
   const lim = e.s && e.s.limit ? ` Ограничение ${e.s.limit}.` : '';
   if (e.type === 'ahead') {
@@ -82,6 +102,7 @@ function onEvent(e) {
 function watchStatus(now) {
   const x = E.view(now).sec;
   if (!x) { ui.status = 'none'; return; }
+  if (x.el < 15) return;   // първите секунди средната е твърде неточна за предупреждение
   if (x.status === 'bad' && ui.status !== 'bad' && now - ui.saidAt > 15000) {
     ui.saidAt = now;
     say(x.target != null ? `Над ограничението си. Карай до ${fmt(Math.floor(x.target))} до края.` : 'Над ограничението си.', 3, 1200);
@@ -130,7 +151,8 @@ function render() {
   const now = Date.now(), v = E.view(now), stale = ui.gps === 'ok' && now - ui.lastFixAt > 10000;
   const g = $('gps');
   if (ui.gps === 'none') pill(g, 'bad', 'Този браузър няма GPS');
-  else if (ui.gps === 'denied') pill(g, 'bad', 'Няма достъп до местоположението. Разреши го от настройките на браузъра.');
+  else if (ui.gps === 'denied') pill(g, 'bad', NATIVE ? 'Няма достъп до местоположението. Разреши го от настройките на телефона.' : 'Няма достъп до местоположението. Разреши го от настройките на браузъра.');
+  else if (ui.gps === 'off') pill(g, 'bad', 'GPS на телефона е изключен');
   else if (ui.gps === 'wait') pill(g, '', 'Търся GPS…');
   else if (stale) pill(g, 'warn', 'Няма GPS сигнал');
   else if (E.rt.weak) pill(g, 'warn', `Слаб GPS: ±${fmt(ui.acc)} м`);
@@ -203,13 +225,15 @@ function render() {
   document.querySelectorAll('#tol-unit button').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === S.tol.unit));
   $('tol-help').textContent = S.tol.v > 0 ? `При ограничение 90 ще предупреждавам над ${fmt(Engine.eff(S, 90), 1)} км/ч средна.` : 'Без толеранс: предупреждавам точно над ограничението. Стойността я решаваш ти.';
 
-  $('secs-count').textContent = `${S.own.length} мои · ${S.osm.list.length} от картата`;
+  $('secs-count').textContent = `${BUILTIN.length} вградени · ${S.own.length} мои`;
   $('osm-status').textContent = ui.osm || (S.osm.t
     ? (S.osm.list.length ? `От OpenStreetMap са заредени ${S.osm.list.length} отсечки за България, последно на ${new Date(S.osm.t).toLocaleDateString('bg-BG')}. Картата се попълва от доброволци и може да е непълна.` : 'Заявката към OpenStreetMap мина, но там няма описани отсечки за средна скорост в България. Ползвай собствени отсечки.')
     : 'Отсечките от OpenStreetMap още не са заредени.');
   $('log-count').textContent = S.log.length ? S.log.length + ' преминавания' : 'празна';
 }
 function renderLists() {
+  $('builtin-note').textContent = BUILTIN.length ? `Вградени са ${BUILTIN.length} отсечки по посоки: данни на проекта SrednaBG от ${BUILTIN_VERSION}, не официална публикация. Ограниченията са тези от проекта (за лек автомобил). Ако знакът на пътя е друг, поправи числото.` : '';
+  $('builtin-list').innerHTML = BUILTIN.map(s => `<div class="item"><div><b>${esc(s.name)}</b><span class="muted">${km(s.len)} км</span></div><input class="in lim" data-bid="${s.id}" value="${S.lims[s.id] || s.limit}" inputmode="numeric" aria-label="Ограничение за ${esc(s.name)}"></div>`).join('');
   $('own-list').innerHTML = S.own.map((s, i) => `<div class="item"><div class="edit">
       <input class="in" data-i="${i}" data-k="name" value="${esc(s.name)}" aria-label="Име на отсечка ${i + 1}">
       <input class="in lim" data-i="${i}" data-k="limit" value="${s.limit || ''}" inputmode="numeric" aria-label="Ограничение на ${esc(s.name)} в км/ч">
@@ -249,11 +273,18 @@ $('own-list').addEventListener('change', e => {
   else { const n = parseInt(el.value, 10); s.limit = n > 0 && n <= 200 ? n : null; }
   save(); render();   // списъкът не се преначертава, докато се пише в него
 });
+$('builtin-list').addEventListener('change', e => {
+  const id = e.target.dataset.bid, base = BUILTIN.find(s => s.id === id), n = parseInt(e.target.value, 10);
+  if (!base) return;
+  if (n > 0 && n <= 200 && n !== base.limit) S.lims[id] = n; else { delete S.lims[id]; e.target.value = base.limit; }
+  E.refresh(); save(); render();
+});
 $('log-clear').addEventListener('click', () => { S.log = []; redraw(); });
 $('log-export').addEventListener('click', () => {
   const q = x => '"' + String(x).replace(/"/g, '""') + '"', n = (x, d) => x.toFixed(d).replace('.', ',');
   const rows = [['Дата и час', 'Отсечка', 'Ограничение км/ч', 'Разстояние км', 'Време сек', 'Средна км/ч'].map(q).join(';')]
     .concat(S.log.map(e => [q(new Date(e.t).toLocaleString('bg-BG')), q(e.name), e.limit || '', n(e.dist / 1000, 3), n(e.time, 1), n(e.avg, 1)].join(';')));
+  if (NATIVE) { try { AndroidBridge.share(rows.join('\n')); } catch (x) {} return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   a.download = 'sredna-skorost-istoriya.csv';
@@ -287,7 +318,13 @@ $('add').addEventListener('submit', e => {
   redraw();
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (NATIVE) {
+  try { if (AndroidBridge.hasVoice()) bgVoice = {}; } catch (e) {}
+  if (S.sound) soundOn();
+  $('note').textContent = 'Приложението мери и при заключен екран или докато ползваш навигация; спира се от бутона „Спри“ в известието. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.';
+  $('log-export').textContent = 'Сподели историята';
+}
 
 let logLen = -1;
 setInterval(() => { render(); if (S.log.length !== logLen) { logLen = S.log.length; renderLists(); } }, 1000);

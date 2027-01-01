@@ -31,6 +31,7 @@ const Engine = (() => {
     own: [],           // собствени отсечки
     osm: { t: 0, list: [] },
     log: [],
+    lims: {},          // поправени от потребителя ограничения на вградени отсечки: id → км/ч
     tol: { v: 0, unit: 'kmh' },   // толеранс над ограничението, зададен от потребителя
     sound: false
   });
@@ -42,9 +43,12 @@ const Engine = (() => {
   const TRIP_START = 2.2;    // м/с, пътуването тръгва само над ~8 км/ч
   const TRIP_GAP = 30 * 60e3;
 
-  function create(S) {
+  function create(S, builtin = []) {
     const rt = { fix: null, speed: null, brg: null, cand: {}, warned: {}, weak: false };
-    const sections = () => S.own.concat(S.osm.list);
+    let built = [];
+    const refresh = () => { built = builtin.map(s => (S.lims && S.lims[s.id] ? { ...s, limit: S.lims[s.id] } : s)); };
+    refresh();
+    const sections = () => S.own.concat(built, S.osm.list);   // при съвпадение печели по-предната
     const byId = id => sections().find(s => s.id === id);
 
     // Следи най-близкото доближаване до точка P; връща момента на преминаване, щом започнем да се отдалечаваме
@@ -177,7 +181,7 @@ const Engine = (() => {
     }
     const resetTrip = () => { S.trip = fresh().trip; };
 
-    return { S, rt, onFix, view, markIn, markOut, resetTrip, sections };
+    return { S, rt, onFix, view, markIn, markOut, resetTrip, sections, refresh };
   }
   return { create, fresh, eff, hav, bearing, angDiff };
 })();

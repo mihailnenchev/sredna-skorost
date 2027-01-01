@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <main>
@@ -88,9 +88,13 @@
 
     <details class="card" id="d-secs">
       <summary><span class="label">Отсечки</span> <span class="muted" id="secs-count"></span></summary>
+      <p class="muted" id="builtin-note"></p>
+      <details id="d-builtin"><summary><span class="label">Виж и поправи ограниченията</span></summary><div id="builtin-list" class="list"></div></details>
+      <span class="label">Мои отсечки</span>
+      <div id="own-list" class="list"></div>
+      <span class="label">OpenStreetMap</span>
       <p class="muted" id="osm-status"></p>
       <button class="btn ghost" id="osm-refresh">Обнови от картата</button>
-      <div id="own-list" class="list"></div>
       <form id="add" class="field" autocomplete="off">
         <span class="label">Добави отсечка по координати</span>
         <p class="muted">В Google Maps задръж пръст върху точката и копирай координатите, например 42.6977, 23.3219.</p>
@@ -114,10 +118,11 @@
       </div>
     </details>
 
-    <p class="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
+    <p class="note" id="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
   </div>
 </main>
-<script src="engine.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="sections.js?v=4"></script>
+<script src="engine.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

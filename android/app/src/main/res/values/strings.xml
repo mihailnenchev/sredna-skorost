@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Средна скорост</string>
+    <string name="channel">Следене на скоростта</string>
+    <string name="tracking">Следя скоростта по GPS</string>
+    <string name="stop">Спри</string>
+    <color name="icon_bg">#101513</color>
+</resources>
