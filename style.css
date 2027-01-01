@@ -103,3 +103,15 @@ details[open] summary { margin-bottom: 4px; }
 #stats-wrap[hidden] { display: none; }
 .field[hidden] { display: none; }
 @media (max-width: 380px) { .stat b { font-size: 26px; } }
+#hud { position: fixed; inset: 0; z-index: 50; background: #000; color: #2ee6a0; display: flex; flex-direction: column; }
+#hud[hidden] { display: none; }
+#hud[data-state="bad"] { color: #ff4d5e; }
+#hud[data-state="warn"] { color: #ffb020; }
+#hud-in { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; transform: scaleY(-1); }
+#hud-in[data-flip="h"] { transform: scaleX(-1); }
+#hud-in[data-flip="none"] { transform: none; }
+#hud-v { font: 800 min(46vw, 52vh)/0.9 var(--font-display); font-variant-numeric: tabular-nums; }
+#hud-s { font: 600 min(9vw, 12vh)/1.1 var(--font-body); }
+#hud-bar { display: flex; justify-content: center; gap: 12px; padding: 12px; }
+#hud-bar .chip { color: #9aa; border-color: #333; }
+.note a { color: var(--accent); }

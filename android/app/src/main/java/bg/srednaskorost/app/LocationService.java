@@ -88,12 +88,10 @@ public class LocationService extends Service implements LocationListener {
                 bubble.setPadding(dp(14), dp(6), dp(14), dp(8));
                 bubbleBig = new TextView(this);
                 bubbleBig.setTextColor(0xFFFFFFFF);
-                bubbleBig.setTextSize(30);
                 bubbleBig.setTypeface(Typeface.DEFAULT_BOLD);
                 bubbleBig.setGravity(Gravity.CENTER);
                 bubbleSmall = new TextView(this);
                 bubbleSmall.setTextColor(0xFFFFFFFF);
-                bubbleSmall.setTextSize(13);
                 bubbleSmall.setGravity(Gravity.CENTER);
                 bubble.addView(bubbleBig);
                 bubble.addView(bubbleSmall);
@@ -103,8 +101,9 @@ public class LocationService extends Service implements LocationListener {
                             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
                     bubbleLp.gravity = Gravity.TOP | Gravity.START;
-                    bubbleLp.x = dp(12);
-                    bubbleLp.y = dp(140);
+                    android.content.SharedPreferences p = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
+                    bubbleLp.x = p.getInt("bx", dp(12));   // where the user left it last time
+                    bubbleLp.y = p.getInt("by", dp(140));
                 }
                 bubble.setOnTouchListener(new View.OnTouchListener() {
                     private float downX, downY; private int startX, startY; private boolean moved;
@@ -122,6 +121,7 @@ public class LocationService extends Service implements LocationListener {
                                 }
                                 return true;
                             case MotionEvent.ACTION_UP:
+                                if (moved) getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).edit().putInt("bx", bubbleLp.x).putInt("by", bubbleLp.y).apply();
                                 if (!moved) {   // a tap brings the app back
                                     try { startActivity(new Intent(LocationService.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
                                 }
@@ -133,6 +133,9 @@ public class LocationService extends Service implements LocationListener {
                 });
                 wm.addView(bubble, bubbleLp);
             }
+            boolean large = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getBoolean("big", false);
+            bubbleBig.setTextSize(large ? 46 : 30);
+            bubbleSmall.setTextSize(large ? 19 : 13);
             bubbleBig.setText(big);
             bubbleSmall.setText(small);
             GradientDrawable bg = new GradientDrawable();

@@ -1,6 +1,6 @@
 // Офлайн кеш: първо мрежата (за да идват обновленията), при липса на интернет се ползва запазеното копие.
-const CACHE = 'sredna-v6';
-const CORE = ['./', 'index.html', 'style.css?v=6', 'sections.js?v=6', 'cameras.js?v=6', 'engine.js?v=6', 'app.js?v=6', 'manifest.webmanifest', 'data.json', 'icon.svg'];
+const CACHE = 'sredna-v7';
+const CORE = ['./', 'index.html', 'style.css?v=7', 'sections.js?v=7', 'cameras.js?v=7', 'engine.js?v=7', 'app.js?v=7', 'manifest.webmanifest', 'data.json', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));

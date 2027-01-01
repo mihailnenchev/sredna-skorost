@@ -10,15 +10,21 @@ import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
 
-/** Opens the app when the phone connects to the Bluetooth device the user picked as their car. */
+/** Opens the app when the phone connects to the Bluetooth device the user picked as their car, and tells it when that device disconnects. */
 public class BtReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        if (!BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction())) return;
+        boolean connected = BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction());
+        if (!connected && !BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(intent.getAction())) return;
         String car = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString("car", "");
         BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
         if (car.isEmpty() || device == null || !car.equalsIgnoreCase(device.getAddress())) return;
-        if (MainActivity.current != null) return;   // already running
+        MainActivity running = MainActivity.current;
+        if (running != null) {   // already running: the page decides whether to stop after a disconnect
+            running.js("window.__nativeCar&&window.__nativeCar(" + connected + ")");
+            return;
+        }
+        if (!connected) return;
 
         Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // Android lets a background app open a screen only when it may draw over other apps; otherwise ask with a notification

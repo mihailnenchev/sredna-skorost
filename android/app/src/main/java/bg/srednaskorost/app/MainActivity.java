@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextToSpeech tts;
     private volatile boolean voice;
+    private volatile boolean ttsReady;
+    private volatile String lang = "bg";
     private ToneGenerator tone;
 
     @Override
@@ -73,9 +75,8 @@ public class MainActivity extends Activity {
         try { tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 90); } catch (RuntimeException e) { tone = null; }
         tts = new TextToSpeech(getApplicationContext(), status -> {
             if (status != TextToSpeech.SUCCESS) return;
-            int r = tts.setLanguage(new Locale("bg", "BG"));
-            voice = r >= TextToSpeech.LANG_AVAILABLE;
-            js("window.__nativeVoice&&window.__nativeVoice(" + voice + ")");
+            ttsReady = true;
+            applyLang();
         });
     }
 
@@ -98,6 +99,22 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {
             js("window.__nativeGps&&window.__nativeGps('wait')");
         }
+    }
+
+    /** Sets the speech language to the one chosen in the app and tells the page whether a voice exists for it. */
+    private void applyLang() {
+        if (!ttsReady || tts == null) return;
+        try {
+            int r = tts.setLanguage("en".equals(lang) ? Locale.UK : new Locale("bg", "BG"));
+            voice = r >= TextToSpeech.LANG_AVAILABLE;
+        } catch (RuntimeException e) { voice = false; }
+        js("window.__nativeVoice&&window.__nativeVoice(" + voice + ")");
+    }
+
+    /** Stops measuring and closes the app. */
+    void stopAll() {
+        stopService(new Intent(this, LocationService.class));
+        finishAndRemoveTask();
     }
 
     SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
@@ -175,6 +192,18 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean hasVoice() { return voice; }
+
+        @JavascriptInterface
+        public void setLang(String l) { lang = "en".equals(l) ? "en" : "bg"; main.post(MainActivity.this::applyLang); }
+
+        @JavascriptInterface
+        public void stop() { main.post(MainActivity.this::stopAll); }
+
+        @JavascriptInterface
+        public boolean overlayBig() { return prefs().getBoolean("big", false); }
+
+        @JavascriptInterface
+        public void overlayBigSet(boolean big) { prefs().edit().putBoolean("big", big).apply(); LocationService.update(null, null, null, null); }
 
         @JavascriptInterface
         public void say(String text, int beeps) {
