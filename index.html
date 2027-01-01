@@ -10,79 +10,114 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <main>
   <header>
     <h1>Средна <span>скорост</span></h1>
-    <span class="pill" id="gps" role="status">Търся GPS…</span>
+    <div class="head-r">
+      <button class="chip" id="sound" aria-pressed="false">Звук: изкл.</button>
+      <span class="pill" id="gps" role="status">Търся GPS…</span>
+    </div>
   </header>
 
-  <div class="readout" id="now">
-    <span class="label">Скорост в момента</span>
-    <div class="big"><span id="v-now">–</span><small>км/ч</small></div>
-  </div>
+  <div class="drive">
+    <div class="readout" id="now">
+      <span class="label">Скорост в момента</span>
+      <div class="big"><span id="v-now">–</span><small>км/ч</small></div>
+    </div>
 
-  <!-- Отсечка: автоматично засичане на вход и изход -->
-  <div class="card" id="sec" data-state="idle">
-    <div class="sec-head">
-      <div class="sign" id="sec-sign" aria-hidden="true">–</div>
-      <div class="sec-txt">
-        <span class="label" id="sec-kicker">Отсечка</span>
-        <strong id="sec-name">Няма отсечка наблизо</strong>
-        <span class="muted" id="sec-info"></span>
+    <!-- Отсечка: автоматично засичане на вход и изход -->
+    <div class="card" id="sec" data-state="idle">
+      <div class="sec-head">
+        <div class="sign" id="sec-sign" aria-hidden="true">–</div>
+        <div class="sec-txt">
+          <span class="label" id="sec-kicker">Отсечка</span>
+          <strong id="sec-name">Няма отсечка наблизо</strong>
+          <span class="muted" id="sec-info"></span>
+        </div>
+      </div>
+      <div id="sec-live" hidden>
+        <div class="stats">
+          <div class="stat"><span class="label">Средна в отсечката</span><b id="sec-avg">–</b></div>
+          <div class="stat"><span class="label">Време</span><b id="sec-time">0:00</b></div>
+        </div>
+        <div class="bar" aria-hidden="true"><i id="sec-bar"></i></div>
+        <span class="pill" id="sec-pill" role="status"></span>
       </div>
     </div>
-    <div id="sec-live" hidden>
+  </div>
+
+  <div class="rest">
+    <div class="card">
+      <div class="trip-head">
+        <span class="label">Пътуване</span>
+        <button class="link" id="trip-reset">Ново пътуване</button>
+      </div>
       <div class="stats">
-        <div class="stat"><span class="label">Средна в отсечката</span><b id="sec-avg">–</b></div>
-        <div class="stat"><span class="label">Време</span><b id="sec-time">0:00</b></div>
+        <div class="stat"><span class="label">Средна в движение</span><b id="t-avg-m">–</b></div>
+        <div class="stat"><span class="label">Средна с престоите</span><b id="t-avg-a">–</b></div>
+        <div class="stat"><span class="label">Разстояние</span><b id="t-dist">0 км</b></div>
+        <div class="stat"><span class="label">Време</span><b id="t-time">0:00</b></div>
       </div>
-      <div class="bar" aria-hidden="true"><i id="sec-bar"></i></div>
-      <span class="pill" id="sec-pill" role="status"></span>
     </div>
+
+    <div class="card">
+      <span class="label">Запиши собствена отсечка</span>
+      <p class="muted" id="mark-help"></p>
+      <div class="seg" id="mark-lim" aria-label="Ограничение за новата отсечка">
+        <button data-lim="50">50</button><button data-lim="60">60</button><button data-lim="70">70</button><button data-lim="80">80</button><button data-lim="90">90</button><button data-lim="100">100</button><button data-lim="120">120</button><button data-lim="140">140</button>
+      </div>
+      <button class="btn" id="mark">Отбележи вход</button>
+      <button class="btn ghost" id="mark-cancel" hidden>Откажи записа</button>
+    </div>
+
+    <details class="card" id="d-set">
+      <summary><span class="label">Настройки</span></summary>
+      <div class="field">
+        <label class="label" for="tol-v">Толеранс над ограничението</label>
+        <div class="row">
+          <input class="in" id="tol-v" inputmode="decimal" autocomplete="off" style="max-width:90px">
+          <div class="seg" id="tol-unit"><button data-unit="kmh">км/ч</button><button data-unit="pct">%</button></div>
+        </div>
+        <p class="muted" id="tol-help"></p>
+      </div>
+      <p class="muted" id="sound-help"></p>
+    </details>
+
+    <details class="card" id="d-secs">
+      <summary><span class="label">Отсечки</span> <span class="muted" id="secs-count"></span></summary>
+      <p class="muted" id="osm-status"></p>
+      <button class="btn ghost" id="osm-refresh">Обнови от картата</button>
+      <div id="own-list" class="list"></div>
+      <form id="add" class="field" autocomplete="off">
+        <span class="label">Добави отсечка по координати</span>
+        <p class="muted">В Google Maps задръж пръст върху точката и копирай координатите, например 42.6977, 23.3219.</p>
+        <input class="in" id="add-name" placeholder="Име на отсечката" aria-label="Име на отсечката">
+        <input class="in" id="add-from" placeholder="Вход: ширина, дължина" aria-label="Координати на входа">
+        <input class="in" id="add-to" placeholder="Изход: ширина, дължина" aria-label="Координати на изхода">
+        <div class="row">
+          <input class="in" id="add-lim" placeholder="Ограничение" aria-label="Ограничение в км/ч" inputmode="numeric" style="max-width:150px">
+          <button class="btn ghost" type="submit">Добави</button>
+        </div>
+        <p class="muted" id="add-msg" role="status"></p>
+      </form>
+    </details>
+
+    <details class="card" id="d-log">
+      <summary><span class="label">История</span> <span class="muted" id="log-count"></span></summary>
+      <div id="log" class="list"></div>
+      <div class="row">
+        <button class="btn ghost" id="log-export">Свали като файл (CSV)</button>
+        <button class="btn ghost" id="log-clear">Изчисти историята</button>
+      </div>
+    </details>
+
+    <p class="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
   </div>
-
-  <div class="card">
-    <div class="trip-head">
-      <span class="label">Пътуване</span>
-      <button class="link" id="trip-reset">Ново пътуване</button>
-    </div>
-    <div class="stats">
-      <div class="stat"><span class="label">Средна в движение</span><b id="t-avg-m">–</b></div>
-      <div class="stat"><span class="label">Средна с престоите</span><b id="t-avg-a">–</b></div>
-      <div class="stat"><span class="label">Разстояние</span><b id="t-dist">0 км</b></div>
-      <div class="stat"><span class="label">Време</span><b id="t-time">0:00</b></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <span class="label">Собствена отсечка</span>
-    <p class="muted" id="mark-help">Ако отсечката я няма в картата, отбележи входа и изхода ѝ веднъж. Следващия път ще се засича сама.</p>
-    <div class="seg" id="mark-lim" aria-label="Ограничение за новата отсечка">
-      <button data-lim="50">50</button><button data-lim="90">90</button><button data-lim="120">120</button><button data-lim="140">140</button>
-    </div>
-    <button class="btn" id="mark">Отбележи вход</button>
-    <button class="btn ghost" id="mark-cancel" hidden>Откажи записа</button>
-  </div>
-
-  <details class="card" id="d-secs">
-    <summary><span class="label">Отсечки</span> <span class="muted" id="secs-count"></span></summary>
-    <p class="muted" id="osm-status"></p>
-    <button class="btn ghost" id="osm-refresh">Обнови от картата</button>
-    <div id="own-list" class="list"></div>
-  </details>
-
-  <details class="card" id="d-log">
-    <summary><span class="label">История</span> <span class="muted" id="log-count"></span></summary>
-    <div id="log" class="list"></div>
-    <button class="btn ghost" id="log-clear">Изчисти историята</button>
-  </details>
-
-  <p class="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
 </main>
-<script src="engine.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="engine.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

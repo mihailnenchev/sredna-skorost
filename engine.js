@@ -30,8 +30,12 @@ const Engine = (() => {
     markLim: 140,
     own: [],           // собствени отсечки
     osm: { t: 0, list: [] },
-    log: []
+    log: [],
+    tol: { v: 0, unit: 'kmh' },   // толеранс над ограничението, зададен от потребителя
+    sound: false
   });
+  // Ограничението заедно с толеранса
+  const eff = (S, limit) => !limit ? null : (S.tol && S.tol.v > 0 ? (S.tol.unit === 'pct' ? limit * (1 + S.tol.v / 100) : limit + S.tol.v) : limit);
 
   const MAX_ACC = 60;        // по-неточни точки се пропускат
   const MOVING = 0.8;        // м/с, под това се брои за престой
@@ -39,7 +43,7 @@ const Engine = (() => {
   const TRIP_GAP = 30 * 60e3;
 
   function create(S) {
-    const rt = { fix: null, speed: null, brg: null, cand: {}, weak: false };
+    const rt = { fix: null, speed: null, brg: null, cand: {}, warned: {}, weak: false };
     const sections = () => S.own.concat(S.osm.list);
     const byId = id => sections().find(s => s.id === id);
 
@@ -62,7 +66,7 @@ const Engine = (() => {
 
     function finish(s, a, c, ev) {
       const time = (c.t - a.tIn) / 1000, dist = s.len || (c.odo - a.odoIn);
-      const e = { t: c.t, name: s.name, limit: s.limit || null, dist, time, avg: dist / time * 3.6, approx: !s.len || s.src === 'own' };
+      const e = { t: c.t, name: s.name, limit: s.limit || null, lim: eff(S, s.limit), dist, time, avg: dist / time * 3.6, approx: !s.len || s.src === 'own' };
       S.log.unshift(e); S.log.length = Math.min(S.log.length, 50);
       S.active = null; rt.cand = {};
       ev.push({ type: 'exit', s, e });
@@ -81,6 +85,13 @@ const Engine = (() => {
       }
       for (const s of sections()) {
         const key = 'in' + s.id;
+        if (Math.abs(f.lat - s.from.lat) > 0.05) { delete rt.warned[s.id]; continue; }
+        const dF = hav(f, s.from);
+        if (dF > 2500) delete rt.warned[s.id];
+        else if (dF < 1200 && dF > 150 && !rt.warned[s.id] && rt.brg != null && rt.speed > 5
+          && angDiff(rt.brg, bearing(f, s.from)) < 40 && (s.brg == null || angDiff(rt.brg, s.brg) <= (s.tol || 80))) {
+          rt.warned[s.id] = 1; ev.push({ type: 'ahead', s, d: dF });   // приближаваме входа в правилната посока
+        }
         if (Math.abs(f.lat - s.from.lat) > 0.01 || Math.abs(f.lon - s.from.lon) > 0.02) { delete rt.cand[key]; continue; }
         const c = approach(key, s.from, seg);
         if (!c) continue;
@@ -108,7 +119,8 @@ const Engine = (() => {
         rt.speed = v;
         const moving = v > MOVING && (own || d > Math.min(f.acc || 0, 15) * 0.5);
         if (moving) { S.odo += d; if (d >= 3) rt.brg = bearing(prev, f); }
-        if (!S.trip.startT && moving && v > TRIP_START) S.trip.startT = prev.t;
+        rt.fast = moving && v > TRIP_START ? (rt.fast || 0) + 1 : 0;      // три поредни точки, за да не тръгва от трептене на GPS
+        if (!S.trip.startT && rt.fast >= 3) S.trip.startT = prev.t;
         if (S.trip.startT) { if (moving) { S.trip.dist += d; S.trip.moving += dt; } S.trip.lastT = f.t; }
         if (dt <= 20) seg.prev = prev;
       }
@@ -127,14 +139,15 @@ const Engine = (() => {
       const a = S.active, s = a && byId(a.id);
       if (s) {
         const trav = S.odo - a.odoIn, el = Math.max(0, (now - a.tIn) / 1000), avg = el > 2 ? trav / el * 3.6 : null;
-        const v = { s, el, trav, avg, frac: s.len ? Math.min(1, trav / s.len) : null, status: 'none', target: null, left: null };
-        if (s.limit && avg != null) {
+        const lim = eff(S, s.limit);
+        const v = { s, el, trav, avg, lim, frac: s.len ? Math.min(1, trav / s.len) : null, status: 'none', target: null, left: null };
+        if (lim && avg != null) {
           if (s.len) {
-            const minT = s.len / (s.limit / 3.6), rem = Math.max(0, s.len - trav);
+            const minT = s.len / (lim / 3.6), rem = Math.max(0, s.len - trav);
             v.left = rem;
-            if (el >= minT || avg <= s.limit) v.status = 'ok';
+            if (el >= minT || avg <= lim) v.status = 'ok';
             else { v.status = 'bad'; v.target = rem / (minT - el) * 3.6; }   // с каква скорост до края, за да излезем точно на ограничението
-          } else v.status = avg > s.limit ? 'bad' : 'ok';
+          } else v.status = avg > lim ? 'bad' : 'ok';
         }
         out.sec = v;
       } else if (rt.fix) {
@@ -158,7 +171,7 @@ const Engine = (() => {
       const to = { lat: f.lat, lon: f.lon };
       const s = { id: 'm' + f.t, name: 'Моя отсечка ' + (S.own.length + 1), limit: S.markLim, from: m.from, to, len, brg: m.brg ?? bearing(m.from, to), tol: 80, src: 'own' };
       S.own.push(s); S.mark = null;
-      const e = { t: f.t, name: s.name, limit: s.limit, dist: len, time, avg: len / time * 3.6, approx: true };
+      const e = { t: f.t, name: s.name, limit: s.limit, lim: eff(S, s.limit), dist: len, time, avg: len / time * 3.6, approx: true };
       S.log.unshift(e); S.log.length = Math.min(S.log.length, 50);
       return { s, e };
     }
@@ -166,6 +179,6 @@ const Engine = (() => {
 
     return { S, rt, onFix, view, markIn, markOut, resetTrip, sections };
   }
-  return { create, fresh, hav, bearing, angDiff };
+  return { create, fresh, eff, hav, bearing, angDiff };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
