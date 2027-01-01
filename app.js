@@ -11,7 +11,9 @@ const E = Engine.create(S);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', osm: '' };
+const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', osm: '', markMsg: '', markMsgUntil: 0 };
+const MARK_HELP = 'Ако отсечката я няма в картата, отбележи входа и изхода ѝ веднъж. Следващия път ще се засича сама.';
+const markMsg = (text, sec) => { ui.markMsg = text; ui.markMsgUntil = Date.now() + sec * 1000; };
 const fmt = (n, d = 0) => n.toLocaleString('bg-BG', { maximumFractionDigits: d });
 const km = m => fmt(m / 1000, m < 10000 ? 2 : 1);
 const clock = sec => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = x => String(x).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`; };
@@ -136,7 +138,9 @@ function render() {
   mark.disabled = !E.rt.fix;
   mark.textContent = S.mark ? 'Отбележи изход' : 'Отбележи вход';
   mark.className = 'btn' + (S.mark ? ' stop' : '');
-  if (S.mark) $('mark-help').textContent = `Записвам: ${km(S.odo - S.mark.odo)} км от входа. Натисни при изхода.`;
+  $('mark-cancel').hidden = !S.mark;
+  $('mark-help').textContent = now < ui.markMsgUntil ? ui.markMsg
+    : S.mark ? `Записвам: ${km(S.odo - S.mark.odo)} км от входа. Натисни „Отбележи изход“ при края на отсечката.` : MARK_HELP;
   document.querySelectorAll('#mark-lim button').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.lim) === S.markLim));
 
   $('secs-count').textContent = `${S.own.length} мои · ${S.osm.list.length} от картата`;
@@ -156,14 +160,15 @@ function renderLists() {
 
 /* ---------- Бутони ---------- */
 $('mark').addEventListener('click', () => {
-  if (!S.mark) { if (E.markIn()) ui.flash = ''; }
+  if (!S.mark) { if (E.markIn()) { ui.flash = ''; ui.markMsgUntil = 0; } }
   else {
     const r = E.markOut();
-    if (r.err === 'short') { $('mark-help').textContent = 'Отсечката е под 200 м. Продължи и отбележи изхода по-нататък.'; return; }
-    if (r.e) { ui.done = r.e; ui.doneAt = Date.now(); $('mark-help').textContent = `Записах „${r.s.name}“. Следващия път ще се засече сама.`; }
+    if (r.err) markMsg(`Още не мога да запиша изход: изминати са ${fmt(S.odo - S.mark.odo)} м от входа, а отсечката трябва да е поне 200 м. Продължи да караш или натисни „Откажи записа“.`, 8);
+    if (r.e) { ui.done = r.e; ui.doneAt = Date.now(); markMsg(`Записах „${r.s.name}“. Следващия път ще се засече сама.`, 15); }
   }
   save(); render(); renderLists();
 });
+$('mark-cancel').addEventListener('click', () => { S.mark = null; ui.markMsgUntil = 0; save(); render(); });
 $('mark-lim').addEventListener('click', e => { const b = e.target.closest('[data-lim]'); if (b) { S.markLim = Number(b.dataset.lim); save(); render(); } });
 $('trip-reset').addEventListener('click', () => { E.resetTrip(); save(); render(); });
 $('osm-refresh').addEventListener('click', () => loadOsm(true));
