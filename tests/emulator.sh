@@ -6,13 +6,15 @@ PKG=bg.srednaskorost.app
 mkdir -p out
 fail=0
 
+sleep 60   # a fresh emulator restarts Google services in its first minute, which kills apps that use WebView
 adb install -r "$APK" > out/install.txt 2>&1 || fail=1
 cat out/install.txt
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p; done
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow || true
 adb logcat -c
-adb shell am start -W -n $PKG/.MainActivity > out/start.txt 2>&1
+adb shell am start -W -n $PKG/.MainActivity --ez overlay true > out/start.txt 2>&1
 sleep 10
+PID0=$(adb shell pidof $PKG)
 adb exec-out screencap -p > out/1-start.png
 
 # Каране с 33 м/с (около 119 км/ч) по посока 116° през входа на "АМ Европа: Илиянци → Чепинци" (42.765374, 23.296963)
@@ -31,6 +33,7 @@ adb shell input keyevent KEYCODE_HOME
 sleep 2
 drive 433 1500
 adb exec-out screencap -p > out/3-background.png
+adb shell dumpsys window windows | grep -E "Window\{[^}]* $PKG\}" > out/overlay.txt || true
 adb shell dumpsys notification --noredact > out/notifications-full.txt 2>&1
 grep -A25 "pkg=$PKG" out/notifications-full.txt | grep -E 'android.title|android.text|tickerText' > out/notification.txt || true
 cat out/notification.txt
@@ -42,6 +45,8 @@ adb exec-out screencap -p > out/4-back-in-app.png
 adb logcat -d > out/logcat-full.txt 2>&1
 grep -E "AndroidRuntime|FATAL|$PKG|chromium.*(Uncaught|ERROR)|Console" out/logcat-full.txt | tail -200 > out/logcat.txt
 rm -f out/logcat-full.txt out/notifications-full.txt
+[ "$(adb shell pidof $PKG)" = "$PID0" ] || { echo "process was restarted during the test (was $PID0)" | tee -a out/result.txt; fail=1; }
+[ -s out/overlay.txt ] || { echo "floating window was not shown in the background" | tee -a out/result.txt; fail=1; }
 adb shell pidof $PKG > out/pid.txt || { echo "process is not running" | tee -a out/result.txt; fail=1; }
 grep -q "FATAL EXCEPTION" out/logcat.txt && { echo "crash found in logcat" | tee -a out/result.txt; fail=1; }
 grep -q "средна" out/notification.txt || { echo "notification does not show a section average" | tee -a out/result.txt; fail=1; }

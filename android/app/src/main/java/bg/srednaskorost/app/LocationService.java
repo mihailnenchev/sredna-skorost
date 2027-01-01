@@ -6,6 +6,17 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.content.pm.ServiceInfo;
 import android.location.Location;
 import android.location.LocationListener;
@@ -28,11 +39,109 @@ public class LocationService extends Service implements LocationListener {
     private PowerManager.WakeLock wake;
     private boolean listening;
 
-    static void setText(String t) {
-        LocationService s = current;
-        if (t == null || t.equals(text)) return;
-        text = t;
-        if (s != null) s.getSystemService(NotificationManager.class).notify(ID, s.build());
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile boolean appVisible = true;
+    private static String big = "–", small = "км/ч", state = "idle";
+
+    // Floating window shown over other apps while ours is in the background
+    private LinearLayout bubble;
+    private TextView bubbleBig, bubbleSmall;
+    private WindowManager.LayoutParams bubbleLp;
+
+    /** Called from the web app (any thread): new notification text and floating window content. */
+    static void update(String t, String b, String sm, String st) {
+        MAIN.post(() -> {
+            LocationService s = current;
+            if (b != null) big = b;
+            if (sm != null) small = sm;
+            if (st != null) state = st;
+            if (t != null && !t.equals(text)) {
+                text = t;
+                if (s != null) s.getSystemService(NotificationManager.class).notify(ID, s.build());
+            }
+            if (s != null) s.syncBubble();
+        });
+    }
+
+    static void setAppVisible(boolean visible) {
+        appVisible = visible;
+        MAIN.post(() -> { if (current != null) current.syncBubble(); });
+    }
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    /** Shows, updates or hides the floating window to match the setting, the permission and whether the app is on screen. */
+    private void syncBubble() {
+        boolean want = !appVisible
+                && getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getBoolean("overlay", false)
+                && Settings.canDrawOverlays(this);
+        WindowManager wm = getSystemService(WindowManager.class);
+        try {
+            if (!want) {
+                if (bubble != null) { wm.removeView(bubble); bubble = null; }
+                return;
+            }
+            if (bubble == null) {
+                bubble = new LinearLayout(this);
+                bubble.setOrientation(LinearLayout.VERTICAL);
+                bubble.setGravity(Gravity.CENTER_HORIZONTAL);
+                bubble.setPadding(dp(14), dp(6), dp(14), dp(8));
+                bubbleBig = new TextView(this);
+                bubbleBig.setTextColor(0xFFFFFFFF);
+                bubbleBig.setTextSize(30);
+                bubbleBig.setTypeface(Typeface.DEFAULT_BOLD);
+                bubbleBig.setGravity(Gravity.CENTER);
+                bubbleSmall = new TextView(this);
+                bubbleSmall.setTextColor(0xFFFFFFFF);
+                bubbleSmall.setTextSize(13);
+                bubbleSmall.setGravity(Gravity.CENTER);
+                bubble.addView(bubbleBig);
+                bubble.addView(bubbleSmall);
+                if (bubbleLp == null) {
+                    bubbleLp = new WindowManager.LayoutParams(
+                            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                    bubbleLp.gravity = Gravity.TOP | Gravity.START;
+                    bubbleLp.x = dp(12);
+                    bubbleLp.y = dp(140);
+                }
+                bubble.setOnTouchListener(new View.OnTouchListener() {
+                    private float downX, downY; private int startX, startY; private boolean moved;
+                    @Override public boolean onTouch(View v, MotionEvent e) {
+                        switch (e.getActionMasked()) {
+                            case MotionEvent.ACTION_DOWN:
+                                downX = e.getRawX(); downY = e.getRawY(); startX = bubbleLp.x; startY = bubbleLp.y; moved = false;
+                                return true;
+                            case MotionEvent.ACTION_MOVE:
+                                float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                                if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) moved = true;
+                                if (moved && bubble != null) {
+                                    bubbleLp.x = startX + (int) dx; bubbleLp.y = startY + (int) dy;
+                                    try { getSystemService(WindowManager.class).updateViewLayout(bubble, bubbleLp); } catch (RuntimeException ignored) { }
+                                }
+                                return true;
+                            case MotionEvent.ACTION_UP:
+                                if (!moved) {   // a tap brings the app back
+                                    try { startActivity(new Intent(LocationService.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
+                                }
+                                return true;
+                            default:
+                                return false;
+                        }
+                    }
+                });
+                wm.addView(bubble, bubbleLp);
+            }
+            bubbleBig.setText(big);
+            bubbleSmall.setText(small);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(16));
+            bg.setColor("bad".equals(state) ? 0xE6C8102E : "warn".equals(state) ? 0xE6A85D00 : "ok".equals(state) ? 0xE60B6B43 : 0xE6101513);
+            bubble.setBackground(bg);
+        } catch (RuntimeException e) {   // permission revoked meanwhile, or the window is already gone
+            bubble = null;
+        }
     }
 
     @Override
@@ -72,6 +181,7 @@ public class LocationService extends Service implements LocationListener {
                 getSystemService(LocationManager.class).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper());
                 listening = true;
             }
+            syncBubble();
             if (wake == null) {
                 wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "srednaskorost:gps");
                 wake.acquire();
@@ -104,6 +214,7 @@ public class LocationService extends Service implements LocationListener {
 
     @Override
     public void onDestroy() {
+        if (bubble != null) { try { getSystemService(WindowManager.class).removeView(bubble); } catch (RuntimeException ignored) { } bubble = null; }
         if (listening) getSystemService(LocationManager.class).removeUpdates(this);
         if (wake != null && wake.isHeld()) wake.release();
         if (current == this) current = null;

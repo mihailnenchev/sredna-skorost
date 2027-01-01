@@ -1,0 +1,40 @@
+package bg.srednaskorost.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.provider.Settings;
+
+/** Opens the app when the phone connects to the Bluetooth device the user picked as their car. */
+public class BtReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (!BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction())) return;
+        String car = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getString("car", "");
+        BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+        if (car.isEmpty() || device == null || !car.equalsIgnoreCase(device.getAddress())) return;
+        if (MainActivity.current != null) return;   // already running
+
+        Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Android lets a background app open a screen only when it may draw over other apps; otherwise ask with a notification
+        if (Settings.canDrawOverlays(ctx)) {
+            try { ctx.startActivity(open); return; } catch (RuntimeException ignored) { }
+        }
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel("car", ctx.getString(R.string.channel_car), NotificationManager.IMPORTANCE_HIGH));
+            nm.notify(2, new Notification.Builder(ctx, "car")
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle(ctx.getString(R.string.app_name))
+                    .setContentText(ctx.getString(R.string.car_connected))
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(ctx, 2, open, PendingIntent.FLAG_IMMUTABLE))
+                    .build());
+        } catch (RuntimeException ignored) { }   // notifications not allowed
+    }
+}

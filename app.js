@@ -11,15 +11,37 @@ const MARK_HELP = 'Ако отсечката я няма в картата, от
 const NATIVE = !!window.AndroidBridge;
 let S = Engine.fresh();
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.trip) S = Object.assign(S, j); } catch (e) {}
-const BUILTIN = typeof BUILTIN_SECTIONS !== 'undefined' ? BUILTIN_SECTIONS : [];
+const DATA_KEY = KEY + '-data';
+const DATA_URL = NATIVE ? 'https://mihailnenchev.github.io/sredna-skorost/data.json' : 'data.json';
+let BUILTIN = typeof BUILTIN_SECTIONS !== 'undefined' ? BUILTIN_SECTIONS : [];
+let SEC_VER = typeof BUILTIN_VERSION !== 'undefined' ? BUILTIN_VERSION : '';
+let CAMS = typeof CAMERAS !== 'undefined' ? CAMERAS : [];
+let CAM_VER = typeof CAMERAS_VERSION !== 'undefined' ? CAMERAS_VERSION : '';
+// Приема само данни с очакваната форма; всичко друго се отхвърля
+function validData(d) {
+  const pt = p => p && typeof p.lat === 'number' && typeof p.lon === 'number' && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
+  return d && /^\d{4}-\d{2}-\d{2}$/.test(d.sectionsVersion) && /^\d{4}-\d{2}-\d{2}$/.test(d.camerasVersion)
+    && Array.isArray(d.sections) && d.sections.length >= 40 && d.sections.length <= 600
+    && d.sections.every(s => typeof s.id === 'string' && typeof s.name === 'string' && s.name.length <= 200 && pt(s.from) && pt(s.to) && s.len > 0 && s.limit > 0 && s.limit <= 140)
+    && Array.isArray(d.cameras) && d.cameras.length >= 50 && d.cameras.length <= 5000
+    && d.cameras.every(c => Array.isArray(c) && c.length === 3 && c.every(n => typeof n === 'number'));
+}
+function useData(d) {   // по-новите от двете: вградените или изтеглените
+  if (!validData(d)) return false;
+  if (d.sectionsVersion >= SEC_VER) { BUILTIN = d.sections; SEC_VER = d.sectionsVersion; }
+  if (d.camerasVersion >= CAM_VER) { CAMS = d.cameras; CAM_VER = d.camerasVersion; }
+  return true;
+}
+try { useData(JSON.parse(localStorage.getItem(DATA_KEY))); } catch (e) {}
 if (!S.lims) S.lims = {};
-const CAMS = typeof CAMERAS !== 'undefined' ? CAMERAS : [];
 if (S.cams == null) S.cams = true;
+if (!S.myCams) S.myCams = [];
+if (!S.vehicle) S.vehicle = 'car';
 const E = Engine.create(S, BUILTIN, CAMS);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0 };
+const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0 };
 const fmt = (n, d = 0) => n.toLocaleString('bg-BG', { maximumFractionDigits: d });
 const km = m => fmt(m / 1000, m < 10000 ? 2 : 1);
 const clock = sec => { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = x => String(x).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`; };
@@ -56,17 +78,24 @@ function soundOn() {   // вика се от натискане, иначе бр
 }
 
 /* ---------- GPS ---------- */
-let watchId = null, statusText = '', statusAt = 0;
+let watchId = null, statusText = '', bubbleText = '', statusAt = 0;
 function handleFix(f) {
   const now = Date.now();
   ui.gps = 'ok'; ui.acc = f.acc; ui.lastFixAt = now;
   const ev = E.onFix(f);
   for (const e of ev) onEvent(e);
   watchStatus(f.t);
-  if (NATIVE && now - statusAt > 2000) {   // текстът в известието, докато екранът е заключен
+  roadLimit(f); roadWatch(f);
+  if (NATIVE && now - statusAt > 1000) {   // текстът в известието, докато екранът е заключен
     const v = E.view(f.t), x = v.sec;
     const text = x ? `${x.s.name}: средна ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? ' при ограничение ' + x.s.limit : ''}` : `Скорост ${v.speed == null ? '–' : fmt(v.speed)} км/ч`;
-    if (text !== statusText) { statusText = text; statusAt = now; try { AndroidBridge.status(text); } catch (e) {} }
+    const big = v.speed == null ? '–' : fmt(v.speed);
+    const small = x ? `ср. ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? ' / ' + x.s.limit : ''}` : (v.cam ? `камера ${fmt(Math.round(v.cam.d / 10) * 10)} м` : 'км/ч');
+    const state = x ? (x.status === 'bad' ? 'bad' : 'ok') : (v.cam ? 'warn' : 'idle');
+    if (text !== statusText || big + small !== bubbleText) {
+      statusText = text; bubbleText = big + small; statusAt = now;
+      try { AndroidBridge.update(text, big, small, state); } catch (e) {}
+    }
   }
   save(); render();
 }
@@ -149,6 +178,42 @@ async function loadOsm(force) {
   render();
 }
 
+/* ---------- Обновяване на вградените списъци от сайта ---------- */
+async function loadData(force) {
+  if (!force && S.dataAt && Date.now() - S.dataAt < 24 * 3600e3) return;
+  try {
+    const res = await fetch(DATA_URL, { cache: 'no-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    if (!useData(d)) throw new Error('неочакван формат');
+    try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) {}
+    S.dataAt = Date.now(); ui.data = '';
+    E.setData(BUILTIN, CAMS); save(); renderLists();
+  } catch (e) { ui.data = 'Не успях да проверя за нови списъци (' + e.message + ').'; }
+  render();
+}
+
+/* ---------- Ограничение на пътя от OpenStreetMap (опитно) ---------- */
+const road = { limit: null, at: 0, pos: null, busy: false, overSince: 0, saidAt: 0 };
+async function roadLimit(f) {
+  if (!S.road || road.busy || !(E.rt.speed > 3)) return;
+  if (f.t - road.at < 15000 || (road.pos && Engine.hav(road.pos, f) < 150)) return;
+  road.busy = true; road.at = f.t; road.pos = { lat: f.lat, lon: f.lon };
+  const q = `[out:json][timeout:10];way(around:20,${f.lat.toFixed(5)},${f.lon.toFixed(5)})[highway][maxspeed];out tags;`;
+  try {
+    const res = await fetch(OSM_URLS[0], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    road.limit = Engine.pickLimit((await res.json()).elements);
+  } catch (e) { road.limit = null; }
+  road.busy = false; render();
+}
+function roadWatch(f) {   // предупреждава след 5 секунди над ограничението на пътя, най-често веднъж на 2 минути
+  const lim = S.road && road.limit ? Engine.eff(S, road.limit) : null, v = E.rt.speed == null ? 0 : E.rt.speed * 3.6;
+  if (!lim || v <= lim || S.active) { road.overSince = 0; return; }
+  if (!road.overSince) road.overSince = f.t;
+  if (f.t - road.overSince >= 5000 && f.t - road.saidAt > 120000) { road.saidAt = f.t; say(`Караш над ограничението от ${road.limit}.`, 2, 1200); }
+}
+
 /* ---------- Рисуване ---------- */
 function render() {
   const now = Date.now(), v = E.view(now), stale = ui.gps === 'ok' && now - ui.lastFixAt > 10000;
@@ -163,9 +228,15 @@ function render() {
 
   $('v-now').textContent = v.speed == null || stale ? '–' : fmt(v.speed);
 
+  const rl = $('road-limit');
+  rl.hidden = !(S.road && road.limit) || stale;
+  if (road.limit) { rl.textContent = road.limit; rl.classList.toggle('over', v.speed > Engine.eff(S, road.limit)); }
+
   const cam = $('cam');
   cam.hidden = !v.cam || stale;
-  if (v.cam) pill(cam, v.cam.limit && v.speed > v.cam.limit ? 'bad' : 'warn', `Камера след ${fmt(Math.round(v.cam.d / 10) * 10)} м${v.cam.limit ? ' · ограничение ' + v.cam.limit : ''}`);
+  if (v.cam) pill(cam, v.cam.limit && v.speed > v.cam.limit ? 'bad' : 'warn', `${v.cam.mine ? 'Твоя камера' : 'Камера'} след ${fmt(Math.round(v.cam.d / 10) * 10)} м${v.cam.limit ? ' · ограничение ' + v.cam.limit : ''}`);
+  $('cam-add').disabled = !E.rt.fix;
+  $('cam-add-help').textContent = now < ui.camMsgUntil ? ui.camMsg : `Отбелязани от теб: ${S.myCams.length}. Натисни, когато минаваш покрай камера, която липсва в списъка.`;
 
   const sec = $('sec'), live = $('sec-live'), done = ui.done && now - ui.doneAt < 90000 ? ui.done : null;
   if (v.sec) {
@@ -231,7 +302,12 @@ function render() {
     : bgVoice ? 'Звукът е включен с български глас.' : 'Звукът е включен. Телефонът няма български глас, затова ще чуваш само сигнали: един при вход, три бързи при превишена средна, два при изход.';
   $('cams').setAttribute('aria-pressed', !!S.cams);
   $('cams').textContent = S.cams ? 'Камери: вкл.' : 'Камери: изкл.';
-  $('cams-help').textContent = `Предупреждава за ${CAMS.length} стационарни камери от OpenStreetMap (данни от ${typeof CAMERAS_VERSION !== 'undefined' ? CAMERAS_VERSION : '–'}), когато са напред по посоката ти. Списъкът се попълва от доброволци и е непълен. Мобилни полицейски камери не се засичат.`;
+  $('cams-help').textContent = `Предупреждава за ${CAMS.length} стационарни камери от OpenStreetMap (данни от ${CAM_VER || '–'}) и за ${S.myCams.length} отбелязани от теб, когато са напред по посоката ти. Списъкът се попълва от доброволци и е непълен. Мобилни полицейски камери не се засичат.`;
+  document.querySelectorAll('#vehicle button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.vehicle));
+  $('road').setAttribute('aria-pressed', !!S.road);
+  $('road').textContent = S.road ? 'Ограничение на пътя: вкл.' : 'Ограничение на пътя: изкл.';
+  $('data-status').textContent = ui.data || `Списъците се проверяват за обновление веднъж на ден. Отсечки: версия ${SEC_VER || '–'}. Камери: версия ${CAM_VER || '–'}.`;
+  if (NATIVE) renderNative();
   document.querySelectorAll('#tol-unit button').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === S.tol.unit));
   $('tol-help').textContent = S.tol.v > 0 ? `При ограничение 90 ще предупреждавам над ${fmt(Engine.eff(S, 90), 1)} км/ч средна.` : 'Без толеранс: предупреждавам точно над ограничението. Стойността я решаваш ти.';
 
@@ -242,8 +318,8 @@ function render() {
   $('log-count').textContent = S.log.length ? S.log.length + ' преминавания' : 'празна';
 }
 function renderLists() {
-  $('builtin-note').textContent = BUILTIN.length ? `Вградени са ${BUILTIN.length} отсечки по посоки: данни на проекта SrednaBG от ${BUILTIN_VERSION}, не официална публикация. Ограниченията са тези от проекта (за лек автомобил). Ако знакът на пътя е друг, поправи числото.` : '';
-  $('builtin-list').innerHTML = BUILTIN.map(s => `<div class="item"><div><b>${esc(s.name)}</b><span class="muted">${km(s.len)} км</span></div><input class="in lim" data-bid="${s.id}" value="${S.lims[s.id] || s.limit}" inputmode="numeric" aria-label="Ограничение за ${esc(s.name)}"></div>`).join('');
+  $('builtin-note').textContent = BUILTIN.length ? `Вградени са ${BUILTIN.length} отсечки по посоки: данни на проекта SrednaBG от ${SEC_VER}, не официална публикация. Ограниченията са тези от проекта за избраното превозно средство. Ако знакът на пътя е друг, поправи числото.` : '';
+  $('builtin-list').innerHTML = BUILTIN.map(s => `<div class="item"><div><b>${esc(s.name)}</b><span class="muted">${km(s.len)} км</span></div><input class="in lim" data-bid="${s.id}" value="${S.lims[s.id] || (s.limits && s.limits[S.vehicle]) || s.limit}" inputmode="numeric" aria-label="Ограничение за ${esc(s.name)}"></div>`).join('');
   $('own-list').innerHTML = S.own.map((s, i) => `<div class="item"><div class="edit">
       <input class="in" data-i="${i}" data-k="name" value="${esc(s.name)}" aria-label="Име на отсечка ${i + 1}">
       <input class="in lim" data-i="${i}" data-k="limit" value="${s.limit || ''}" inputmode="numeric" aria-label="Ограничение на ${esc(s.name)} в км/ч">
@@ -252,6 +328,13 @@ function renderLists() {
     const l = e.lim || e.limit, cls = l ? (e.avg > l ? 'bad' : 'ok') : '';
     return `<div class="item"><div><b>${esc(e.name)}</b><span class="muted">${new Date(e.t).toLocaleString('bg-BG', { dateStyle: 'short', timeStyle: 'short' })} · ${km(e.dist)} км за ${clock(e.time)}${e.limit ? ' · лимит ' + e.limit : ''}</span></div><span class="r ${cls}">${fmt(e.avg, 1)}</span></div>`;
   }).join('');
+  $('mycam-list').innerHTML = S.myCams.map((c, i) => `<div class="item"><div><b>Камера ${i + 1}</b><span class="muted">${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}</span></div>
+    <input class="in lim" data-cam="${i}" value="${c.limit || ''}" placeholder="км/ч" inputmode="numeric" aria-label="Ограничение при камера ${i + 1}">
+    <button class="x" data-camdel="${i}" aria-label="Изтрий камера ${i + 1}">×</button></div>`).join('');
+  const by = new Map();
+  for (const e of S.log) { const s = by.get(e.name) || { n: 0, sum: 0, max: 0, over: 0 }; s.n++; s.sum += e.avg; s.max = Math.max(s.max, e.avg); if ((e.lim || e.limit) && e.avg > (e.lim || e.limit)) s.over++; by.set(e.name, s); }
+  $('stats').innerHTML = [...by].sort((a, b) => b[1].n - a[1].n).map(([name, s]) => `<div class="item"><div><b>${esc(name)}</b><span class="muted">${s.n} ${s.n === 1 ? 'минаване' : 'минавания'} · най-висока ${fmt(s.max, 1)}${s.over ? ' · над ограничението ' + (s.over === 1 ? '1 път' : s.over + ' пъти') : ''}</span></div><span class="r">${fmt(s.sum / s.n, 1)}</span></div>`).join('');
+  $('stats-wrap').hidden = !by.size;
   $('log-clear').hidden = $('log-export').hidden = !S.log.length;
 }
 const redraw = () => { save(); render(); renderLists(); };
@@ -286,7 +369,8 @@ $('own-list').addEventListener('change', e => {
 $('builtin-list').addEventListener('change', e => {
   const id = e.target.dataset.bid, base = BUILTIN.find(s => s.id === id), n = parseInt(e.target.value, 10);
   if (!base) return;
-  if (n > 0 && n <= 200 && n !== base.limit) S.lims[id] = n; else { delete S.lims[id]; e.target.value = base.limit; }
+  const def = (base.limits && base.limits[S.vehicle]) || base.limit;
+  if (n > 0 && n <= 200 && n !== def) S.lims[id] = n; else { delete S.lims[id]; e.target.value = def; }
   E.refresh(); save(); render();
 });
 $('log-clear').addEventListener('click', () => { S.log = []; redraw(); });
@@ -302,6 +386,15 @@ $('log-export').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 $('cams').addEventListener('click', () => { S.cams = !S.cams; save(); render(); });
+$('cam-add').addEventListener('click', () => {
+  if (E.addCam(road.limit)) { ui.camMsg = 'Записах камера на това място за твоята посока. Ограничението се добавя от „Настройки“.'; ui.camMsgUntil = Date.now() + 8000; say('Камерата е записана.', 1); }
+  redraw();
+});
+$('mycam-list').addEventListener('click', e => { const b = e.target.closest('[data-camdel]'); if (b) { S.myCams.splice(+b.dataset.camdel, 1); E.rt.camWarned = {}; redraw(); } });
+$('mycam-list').addEventListener('change', e => { const c = S.myCams[+e.target.dataset.cam]; if (!c) return; const n = parseInt(e.target.value, 10); c.limit = n > 0 && n <= 140 ? n : null; save(); render(); });
+$('vehicle').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.vehicle = b.dataset.v; E.refresh(); redraw(); } });
+$('road').addEventListener('click', () => { S.road = !S.road; if (!S.road) road.limit = null; save(); render(); });
+$('data-refresh').addEventListener('click', () => { ui.data = 'Проверявам…'; render(); loadData(true); });
 $('tol-v').value = S.tol.v || '';
 $('tol-v').addEventListener('input', e => { const n = Number(e.target.value.trim().replace(',', '.')); S.tol.v = n > 0 && n <= 50 ? n : 0; save(); render(); });
 $('tol-unit').addEventListener('click', e => { const b = e.target.closest('[data-unit]'); if (b) { S.tol.unit = b.dataset.unit; save(); render(); } });
@@ -329,6 +422,28 @@ $('add').addEventListener('submit', e => {
   redraw();
 });
 
+/* ---------- Само в Android приложението: плаващо прозорче и пускане от Bluetooth ---------- */
+let btList = null;
+window.__nativeBt = json => { try { btList = JSON.parse(json); } catch (e) { btList = []; } render(); };
+function renderNative() {
+  let ov = 'off', car = null;
+  try { ov = AndroidBridge.overlayState(); car = JSON.parse(AndroidBridge.btGet() || 'null'); } catch (e) {}
+  $('ov').setAttribute('aria-pressed', ov === 'on');
+  $('ov').textContent = ov === 'on' ? 'Прозорче: вкл.' : ov === 'needs' ? 'Прозорче: чака разрешение' : 'Прозорче: изкл.';
+  $('ov-help').textContent = ov === 'needs' ? 'Разреши „Показване върху други приложения“ за „Средна скорост“ и се върни тук.' : 'Малко прозорче със скоростта и средната в отсечката върху навигацията, докато приложението е на заден план. Докосни го, за да се върнеш тук.';
+  $('bt-help').textContent = car ? `Приложението ще се отваря само, когато телефонът се свърже с „${car.n}“.${ov === 'on' ? '' : ' За да се отваря без докосване, включи и прозорчето по-горе; иначе ще получиш известие.'}` : 'Избери Bluetooth устройството на колата и приложението ще се пуска само при свързване.';
+  $('bt-pick').textContent = car ? 'Смени устройството' : 'Избери Bluetooth на колата';
+  $('bt-off').hidden = !car;
+  const html = btList ? (btList.length ? btList.map((d, i) => `<button class="btn ghost" data-bt="${i}">${esc(d.n || d.a)}</button>`).join('') : '<span class="muted">Няма сдвоени устройства или липсва разрешение за Bluetooth.</span>') : '';
+  if ($('bt-list').innerHTML !== html) $('bt-list').innerHTML = html;
+}
+if (NATIVE) {
+  $('native-set').hidden = false;
+  $('ov').addEventListener('click', () => { try { AndroidBridge.overlaySet(AndroidBridge.overlayState() === 'off'); } catch (e) {} render(); });
+  $('bt-pick').addEventListener('click', () => { try { const j = AndroidBridge.btList(); if (j) window.__nativeBt(j); } catch (e) {} });
+  $('bt-off').addEventListener('click', () => { try { AndroidBridge.btSet('', ''); } catch (e) {} btList = null; render(); });
+  $('bt-list').addEventListener('click', e => { const b = e.target.closest('[data-bt]'); if (!b || !btList) return; const d = btList[+b.dataset.bt]; try { AndroidBridge.btSet(d.a, d.n || d.a); } catch (x) {} btList = null; render(); });
+}
 if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (NATIVE) {
   try { if (AndroidBridge.hasVoice()) bgVoice = {}; } catch (e) {}
@@ -339,4 +454,4 @@ if (NATIVE) {
 
 let logLen = -1;
 setInterval(() => { render(); if (S.log.length !== logLen) { logLen = S.log.length; renderLists(); } }, 1000);
-render(); renderLists(); startGps(); keepAwake(); loadOsm(false);
+render(); renderLists(); startGps(); keepAwake(); loadOsm(false); loadData(false);

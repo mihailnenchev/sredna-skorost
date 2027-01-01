@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <main>
@@ -25,7 +25,7 @@
   <div class="drive">
     <div class="readout" id="now">
       <span class="label">Скорост в момента</span>
-      <div class="big"><span id="v-now">–</span><small>км/ч</small></div>
+      <div class="big"><span id="v-now">–</span><small>км/ч</small><span class="sign road" id="road-limit" hidden aria-label="Ограничение на пътя"></span></div>
     </div>
 
     <span class="pill warn cam" id="cam" role="status" hidden></span>
@@ -75,6 +75,12 @@
       <button class="btn ghost" id="mark-cancel" hidden>Откажи записа</button>
     </div>
 
+    <div class="card">
+      <span class="label">Липсваща камера</span>
+      <p class="muted" id="cam-add-help"></p>
+      <button class="btn ghost wide" id="cam-add">Тук има камера</button>
+    </div>
+
     <details class="card" id="d-set">
       <summary><span class="label">Настройки</span></summary>
       <div class="field">
@@ -90,6 +96,31 @@
         <span class="label">Стационарни камери</span>
         <div class="row"><button class="chip" id="cams" aria-pressed="true">Камери: вкл.</button></div>
         <p class="muted" id="cams-help"></p>
+        <div id="mycam-list" class="list"></div>
+      </div>
+      <div class="field">
+        <span class="label">Превозно средство</span>
+        <div class="seg" id="vehicle"><button data-v="car">Лек автомобил</button><button data-v="motorcycle">Мотоциклет</button><button data-v="bus">Автобус</button><button data-v="truck">Камион</button></div>
+        <p class="muted">Определя ограничението във вградените отсечки.</p>
+      </div>
+      <div class="field">
+        <span class="label">Ограничение на пътя (опитно)</span>
+        <div class="row"><button class="chip" id="road" aria-pressed="false">Ограничение на пътя: изкл.</button></div>
+        <p class="muted">Докато караш, пита OpenStreetMap какво е ограничението на пътя и предупреждава, ако го превишиш. Иска интернет. Данните са от доброволци и може да липсват или да са грешни.</p>
+      </div>
+      <div class="field" id="native-set" hidden>
+        <span class="label">Прозорче върху навигацията</span>
+        <div class="row"><button class="chip" id="ov" aria-pressed="false">Прозорче: изкл.</button></div>
+        <p class="muted" id="ov-help"></p>
+        <span class="label">Пускане от Bluetooth на колата</span>
+        <p class="muted" id="bt-help"></p>
+        <div class="row"><button class="btn ghost" id="bt-pick">Избери Bluetooth на колата</button><button class="btn ghost" id="bt-off" hidden>Изключи</button></div>
+        <div class="row" id="bt-list"></div>
+      </div>
+      <div class="field">
+        <span class="label">Списъци с отсечки и камери</span>
+        <p class="muted" id="data-status"></p>
+        <div class="row"><button class="btn ghost" id="data-refresh">Провери сега</button></div>
       </div>
     </details>
 
@@ -118,6 +149,7 @@
 
     <details class="card" id="d-log">
       <summary><span class="label">История</span> <span class="muted" id="log-count"></span></summary>
+      <div id="stats-wrap" hidden><span class="label">По отсечки (средна от всички минавания)</span><div id="stats" class="list"></div><span class="label">Всички минавания</span></div>
       <div id="log" class="list"></div>
       <div class="row">
         <button class="btn ghost" id="log-export">Свали като файл (CSV)</button>
@@ -128,9 +160,9 @@
     <p class="note" id="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
   </div>
 </main>
-<script src="sections.js?v=5"></script>
-<script src="cameras.js?v=5"></script>
-<script src="engine.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="sections.js?v=6"></script>
+<script src="cameras.js?v=6"></script>
+<script src="engine.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

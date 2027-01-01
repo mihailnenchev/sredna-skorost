@@ -4,5 +4,7 @@
     <string name="channel">Следене на скоростта</string>
     <string name="tracking">Следя скоростта по GPS</string>
     <string name="stop">Спри</string>
+    <string name="channel_car">Свързване с колата</string>
+    <string name="car_connected">Колата е свързана. Докосни, за да пусна измерването.</string>
     <color name="icon_bg">#101513</color>
 </resources>

@@ -29,4 +29,12 @@
 
 ## Стационарни камери
 
-`cameras.js` съдържа стационарни камери за скорост (таг `highway=speed_camera`) в България и граничните райони. Данни: © OpenStreetMap contributors, лиценз [ODbL](https://www.openstreetmap.org/copyright), взети от `lib/data/speed-cameras.json` на проекта [bg-road-navigator](https://github.com/Blaue-Ente/bg-road-navigator). Файлът `cameras.js` се разпространява при същия лиценз ODbL.
+`cameras.js` съдържа стационарни камери за скорост (таг `highway=speed_camera`) в България. Данни: © OpenStreetMap contributors, лиценз [ODbL](https://www.openstreetmap.org/copyright). Файловете `cameras.js` и `data.json` се разпространяват при същия лиценз ODbL за частта с камерите.
+
+## Обновяване на данните
+
+`scripts/build_data.py` сглобява `data.json`, `sections.js` и `cameras.js` от източниците. GitHub Actions го пуска всяка седмица (`.github/workflows/data.yml`) и записва промените. Приложението проверява `data.json` на сайта веднъж на ден.
+
+## Тест в емулатор
+
+`.github/workflows/emulator.yml` инсталира APK в Android емулатор, подава му GPS точки (`tests/emulator.sh`) и записва екранни снимки и логове в клона `ci-results`.

@@ -2,6 +2,11 @@ package bg.srednaskorost.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.content.SharedPreferences;
+import android.provider.Settings;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -25,9 +30,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /** Shows the web app from the APK's assets and feeds it GPS fixes from LocationService. */
 public class MainActivity extends Activity {
     static MainActivity current;
+    static final String PREFS = "app";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
@@ -40,6 +49,8 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         current = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Used by the emulator test to switch the floating window on without tapping through the settings
+        if (getIntent() != null && getIntent().getBooleanExtra("overlay", false)) prefs().edit().putBoolean("overlay", true).apply();
 
         web = new WebView(this);
         setContentView(web);
@@ -89,8 +100,41 @@ public class MainActivity extends Activity {
         }
     }
 
+    SharedPreferences prefs() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        LocationService.setAppVisible(true);
+        js("window.render&&window.render()");   // settings may have changed while we were away
+    }
+
+    @Override
+    protected void onStop() {
+        LocationService.setAppVisible(false);
+        super.onStop();
+    }
+
+    /** Paired Bluetooth devices as a JSON array of {n: name, a: address}. */
+    private String bondedDevices() {
+        JSONArray out = new JSONArray();
+        try {
+            BluetoothAdapter adapter = getSystemService(BluetoothManager.class).getAdapter();
+            if (adapter != null) {
+                for (BluetoothDevice d : adapter.getBondedDevices()) {
+                    out.put(new JSONObject().put("n", d.getName() == null ? "" : d.getName()).put("a", d.getAddress()));
+                }
+            }
+        } catch (Exception ignored) { }   // no Bluetooth or no permission: empty list
+        return out.toString();
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code == 2) {
+            js("window.__nativeBt&&window.__nativeBt(" + JSONObject.quote(bondedDevices()) + ")");
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startTracking();
         else js("window.__nativeGps&&window.__nativeGps('denied')");
     }
@@ -144,7 +188,49 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void status(String text) { LocationService.setText(text); }
+        public void status(String text) { LocationService.update(text, null, null, null); }
+
+        /** Notification text plus the two lines and colour state of the floating window. */
+        @JavascriptInterface
+        public void update(String text, String big, String small, String state) { LocationService.update(text, big, small, state); }
+
+        @JavascriptInterface
+        public String overlayState() {
+            if (!prefs().getBoolean("overlay", false)) return "off";
+            return Settings.canDrawOverlays(MainActivity.this) ? "on" : "needs";
+        }
+
+        @JavascriptInterface
+        public void overlaySet(boolean on) {
+            prefs().edit().putBoolean("overlay", on).apply();
+            if (on && !Settings.canDrawOverlays(MainActivity.this)) {
+                main.post(() -> {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+                });
+            }
+        }
+
+        /** Returns the paired devices, or "" after asking for the Bluetooth permission (the list then arrives via __nativeBt). */
+        @JavascriptInterface
+        public String btList() {
+            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                main.post(() -> requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 2));
+                return "";
+            }
+            return bondedDevices();
+        }
+
+        @JavascriptInterface
+        public String btGet() {
+            String a = prefs().getString("car", "");
+            if (a.isEmpty()) return "";
+            try { return new JSONObject().put("a", a).put("n", prefs().getString("carName", a)).toString(); } catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface
+        public void btSet(String address, String name) {
+            prefs().edit().putString("car", address == null ? "" : address).putString("carName", name == null ? "" : name).apply();
+        }
 
         @JavascriptInterface
         public void share(String text) {

@@ -22,6 +22,21 @@ const Engine = (() => {
     return { d: Math.hypot(ax + u * dx, ay + u * dy), u };
   };
 
+  // От пътищата около точката избира ограничението на най-главния; при равен клас и различни стойности връща null
+  const ROAD_RANK = ['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'service'];
+  function pickLimit(elements) {
+    let best = null;
+    for (const e of elements || []) {
+      const t = e.tags || {}, m = /^(\d{2,3})$/.exec(String(t.maxspeed || '').trim()), rank = ROAD_RANK.indexOf(t.highway);
+      if (!m || rank < 0) continue;
+      const v = Number(m[1]);
+      if (v < 10 || v > 140) continue;
+      if (!best || rank < best.rank) best = { rank, v, clash: false };
+      else if (rank === best.rank && v !== best.v) best.clash = true;
+    }
+    return best && !best.clash ? best.v : null;
+  }
+
   const fresh = () => ({
     trip: { startT: null, lastT: null, dist: 0, moving: 0 },
     odo: 0,            // метри, само расте
@@ -33,6 +48,8 @@ const Engine = (() => {
     log: [],
     lims: {},          // поправени от потребителя ограничения на вградени отсечки: id → км/ч
     cams: true,        // предупреждения за стационарни камери
+    myCams: [],        // камери, отбелязани от потребителя: { lat, lon, limit, brg }
+    vehicle: 'car',    // car | truck | bus | motorcycle
     tol: { v: 0, unit: 'kmh' },   // толеранс над ограничението, зададен от потребителя
     sound: false
   });
@@ -47,7 +64,10 @@ const Engine = (() => {
   function create(S, builtin = [], cams = []) {
     const rt = { fix: null, speed: null, brg: null, cand: {}, warned: {}, cam: null, camWarned: {}, weak: false };
     let built = [];
-    const refresh = () => { built = builtin.map(s => (S.lims && S.lims[s.id] ? { ...s, limit: S.lims[s.id] } : s)); };
+    // Ограничението е: поправеното от потребителя, иначе това за избраното превозно средство
+    const limitOf = s => (S.lims && S.lims[s.id]) || (s.limits && s.limits[S.vehicle]) || s.limit;
+    const refresh = () => { built = builtin.map(s => ({ ...s, limit: limitOf(s) })); };
+    const setData = (b, c) => { if (b) builtin = b; if (c) cams = c; refresh(); };
     refresh();
     const sections = () => S.own.concat(built, S.osm.list);   // при съвпадение печели по-предната
     const byId = id => sections().find(s => s.id === id);
@@ -72,7 +92,7 @@ const Engine = (() => {
     function finish(s, a, c, ev) {
       const time = (c.t - a.tIn) / 1000, dist = s.len || (c.odo - a.odoIn);
       const e = { t: c.t, name: s.name, limit: s.limit || null, lim: eff(S, s.limit), dist, time, avg: dist / time * 3.6, approx: !s.len || s.src === 'own' };
-      S.log.unshift(e); S.log.length = Math.min(S.log.length, 50);
+      S.log.unshift(e); S.log.length = Math.min(S.log.length, 500);
       S.active = null; rt.cand = {};
       ev.push({ type: 'exit', s, e });
     }
@@ -120,6 +140,13 @@ const Engine = (() => {
         const P = { lat: c[0], lon: c[1] }, d = hav(f, P);
         if (d > 1500) { delete rt.camWarned[i]; continue; }
         if (d < R && angDiff(rt.brg, bearing(f, P)) < 25 && (!best || d < best.d)) best = { i, d, limit: c[2] || null };
+      }
+      const mine = S.myCams || [];
+      for (let j = 0; j < mine.length; j++) {
+        const c = mine[j], key = 'm' + j, d = hav(f, c);
+        if (d > 1500) { delete rt.camWarned[key]; continue; }
+        if (c.brg != null && angDiff(rt.brg, c.brg) > 60) continue;   // отбелязана е за другата посока
+        if (d < R && angDiff(rt.brg, bearing(f, c)) < 25 && (!best || d < best.d)) best = { i: key, d, limit: c.limit || null, mine: true };
       }
       if (!best) return;
       rt.cam = best;
@@ -200,9 +227,15 @@ const Engine = (() => {
       return { s, e };
     }
     const resetTrip = () => { S.trip = fresh().trip; };
+    function addCam(limit) {
+      if (!rt.fix) return false;
+      S.myCams.push({ lat: rt.fix.lat, lon: rt.fix.lon, limit: limit || null, brg: rt.brg });
+      rt.camWarned['m' + (S.myCams.length - 1)] = 1;   // не предупреждава веднага за току-що отбелязаната
+      return true;
+    }
 
-    return { S, rt, onFix, view, markIn, markOut, resetTrip, sections, refresh };
+    return { S, rt, onFix, view, markIn, markOut, resetTrip, addCam, sections, refresh, setData };
   }
-  return { create, fresh, eff, hav, bearing, angDiff };
+  return { create, fresh, eff, hav, bearing, angDiff, pickLimit };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

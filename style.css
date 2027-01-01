@@ -95,3 +95,11 @@ details[open] summary { margin-bottom: 4px; }
 #d-builtin summary { padding: 4px 0; }
 .pill.cam { align-self: stretch; text-align: center; font-size: 19px; padding: 8px 12px; }
 .pill.cam[hidden] { display: none; }
+.sign.road { width: 64px; height: 64px; border-width: 8px; font-size: 24px; margin-left: auto; align-self: center; }
+.sign.road[hidden] { display: none; }
+.sign.road.over { background: var(--sign-red); color: #fff; }
+.btn.wide { align-self: stretch; font-size: 18px; padding: 14px 18px; }
+#stats-wrap { display: flex; flex-direction: column; gap: 8px; }
+#stats-wrap[hidden] { display: none; }
+.field[hidden] { display: none; }
+@media (max-width: 380px) { .stat b { font-size: 26px; } }
