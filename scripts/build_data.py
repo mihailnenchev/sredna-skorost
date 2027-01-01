@@ -31,6 +31,7 @@ ZONES_URL = "https://raw.githubusercontent.com/demosten-com/SrednaBG/HEAD/backen
 PBF_URL = "https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf"
 BG = (41.2, 44.25, 22.3, 28.65)   # lat min, lat max, lon min, lon max
 VEHICLES = ("car", "truck", "bus", "motorcycle")
+CAM_SOURCE = "osm-geofabrik-bulgaria"
 
 
 def die(msg):
@@ -168,20 +169,24 @@ def main():
 
         if args.keep_cameras:
             cams, cam_version, stats = old["cameras"], old["camerasVersion"], old.get("cameraStats", {})
+            source = old.get("camerasSource", "")
         else:
             pbf = args.pbf or os.path.join(tmp, "bulgaria.osm.pbf")
             if not args.pbf:
                 fetch(PBF_URL, pbf)
             cams, stats = cameras(pbf)
             cam_version = today
+            source = CAM_SOURCE
 
     # A sudden large drop usually means a broken source, not real change
     if old and len(secs) < 0.7 * len(old.get("sections", [])):
         die("sections dropped by more than 30%")
-    if old and len(cams) < 0.7 * len(old.get("cameras", [])):
+    # Compared only against a list from the same source: the first list came from a bounding box that included neighbours
+    print(f"sections {len(secs)}, cameras {len(cams)}, stats {stats}")
+    if old.get("camerasSource") == CAM_SOURCE and len(cams) < 0.7 * len(old.get("cameras", [])):
         die("cameras dropped by more than 30%")
 
-    data = {"sectionsVersion": sec_version, "camerasVersion": cam_version, "sections": secs, "cameras": cams, "cameraStats": stats}
+    data = {"sectionsVersion": sec_version, "camerasVersion": cam_version, "sections": secs, "cameras": cams, "cameraStats": stats, "camerasSource": source}
     if old and all(old.get(k) == data[k] for k in ("sections", "cameras", "sectionsVersion")):
         print("no change")
         return
