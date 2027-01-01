@@ -93,3 +93,5 @@ details[open] summary { margin-bottom: 4px; }
 }
 .item > .lim { max-width: 76px; flex: none; }
 #d-builtin summary { padding: 4px 0; }
+.pill.cam { align-self: stretch; text-align: center; font-size: 19px; padding: 8px 12px; }
+.pill.cam[hidden] { display: none; }

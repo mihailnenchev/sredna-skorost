@@ -32,6 +32,7 @@ const Engine = (() => {
     osm: { t: 0, list: [] },
     log: [],
     lims: {},          // поправени от потребителя ограничения на вградени отсечки: id → км/ч
+    cams: true,        // предупреждения за стационарни камери
     tol: { v: 0, unit: 'kmh' },   // толеранс над ограничението, зададен от потребителя
     sound: false
   });
@@ -43,8 +44,8 @@ const Engine = (() => {
   const TRIP_START = 2.2;    // м/с, пътуването тръгва само над ~8 км/ч
   const TRIP_GAP = 30 * 60e3;
 
-  function create(S, builtin = []) {
-    const rt = { fix: null, speed: null, brg: null, cand: {}, warned: {}, weak: false };
+  function create(S, builtin = [], cams = []) {
+    const rt = { fix: null, speed: null, brg: null, cand: {}, warned: {}, cam: null, camWarned: {}, weak: false };
     let built = [];
     const refresh = () => { built = builtin.map(s => (S.lims && S.lims[s.id] ? { ...s, limit: S.lims[s.id] } : s)); };
     refresh();
@@ -107,6 +108,24 @@ const Engine = (() => {
       }
     }
 
+    // Най-близката стационарна камера напред по посоката на движение
+    function camCheck(f, ev) {
+      rt.cam = null;
+      if (S.cams === false || rt.brg == null || !(rt.speed > 3)) return;
+      const R = Math.min(1000, Math.max(400, rt.speed * 15));   // около 15 секунди предварително
+      let best = null;
+      for (let i = 0; i < cams.length; i++) {
+        const c = cams[i];
+        if (Math.abs(c[0] - f.lat) > 0.02) { if (rt.camWarned[i]) delete rt.camWarned[i]; continue; }
+        const P = { lat: c[0], lon: c[1] }, d = hav(f, P);
+        if (d > 1500) { delete rt.camWarned[i]; continue; }
+        if (d < R && angDiff(rt.brg, bearing(f, P)) < 25 && (!best || d < best.d)) best = { i, d, limit: c[2] || null };
+      }
+      if (!best) return;
+      rt.cam = best;
+      if (!rt.camWarned[best.i]) { rt.camWarned[best.i] = 1; ev.push({ type: 'cam', d: best.d, limit: best.limit }); }
+    }
+
     function onFix(f) {
       const ev = [];
       if (!((f.acc ?? 0) <= MAX_ACC)) { rt.weak = true; return ev; }
@@ -130,6 +149,7 @@ const Engine = (() => {
       }
       rt.fix = f;
       detect(seg, ev);
+      camCheck(f, ev);
       return ev;
     }
 
@@ -138,7 +158,7 @@ const Engine = (() => {
       const out = {
         speed: rt.speed == null ? null : (rt.speed > MOVING ? rt.speed * 3.6 : 0),
         trip: { dist: t.dist, time: total, avgM: t.moving > 0 ? t.dist / t.moving * 3.6 : null, avgA: total > 0 ? t.dist / total * 3.6 : null },
-        sec: null, near: null, last: S.log[0] || null
+        sec: null, near: null, last: S.log[0] || null, cam: rt.cam
       };
       const a = S.active, s = a && byId(a.id);
       if (s) {

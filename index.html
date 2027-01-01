@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <main>
@@ -27,6 +27,8 @@
       <span class="label">Скорост в момента</span>
       <div class="big"><span id="v-now">–</span><small>км/ч</small></div>
     </div>
+
+    <span class="pill warn cam" id="cam" role="status" hidden></span>
 
     <!-- Отсечка: автоматично засичане на вход и изход -->
     <div class="card" id="sec" data-state="idle">
@@ -84,6 +86,11 @@
         <p class="muted" id="tol-help"></p>
       </div>
       <p class="muted" id="sound-help"></p>
+      <div class="field">
+        <span class="label">Стационарни камери</span>
+        <div class="row"><button class="chip" id="cams" aria-pressed="true">Камери: вкл.</button></div>
+        <p class="muted" id="cams-help"></p>
+      </div>
     </details>
 
     <details class="card" id="d-secs">
@@ -121,8 +128,9 @@
     <p class="note" id="note">Дръж страницата отворена и екрана включен: браузърът спира GPS, когато телефонът се заключи или минеш в друго приложение. Стойностите са ориентировъчни и зависят от точността на GPS. Официалното измерване може да се различава.</p>
   </div>
 </main>
-<script src="sections.js?v=4"></script>
-<script src="engine.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="sections.js?v=5"></script>
+<script src="cameras.js?v=5"></script>
+<script src="engine.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

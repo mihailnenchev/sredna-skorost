@@ -26,3 +26,7 @@
 ## Отсечки
 
 `sections.js` съдържа 84 отсечки по посоки от проекта [SrednaBG](https://github.com/demosten-com/SrednaBG) (`backend/data/zones.json`, версия 2026-12-19), лиценз MIT, Copyright (c) 2026 SrednaBG Contributors. Координатите, дължините и ограниченията са на този проект, не са официална публикация.
+
+## Стационарни камери
+
+`cameras.js` съдържа стационарни камери за скорост (таг `highway=speed_camera`) в България и граничните райони. Данни: © OpenStreetMap contributors, лиценз [ODbL](https://www.openstreetmap.org/copyright), взети от `lib/data/speed-cameras.json` на проекта [bg-road-navigator](https://github.com/Blaue-Ente/bg-road-navigator). Файлът `cameras.js` се разпространява при същия лиценз ODbL.

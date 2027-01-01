@@ -34,7 +34,7 @@ android {
 }
 
 tasks.register('copyWeb', Copy) {
-    from(rootProject.file('..')) { include 'index.html', 'style.css', 'sections.js', 'engine.js', 'app.js', 'icon.svg' }
+    from(rootProject.file('..')) { include 'index.html', 'style.css', 'sections.js', 'cameras.js', 'engine.js', 'app.js', 'icon.svg' }
     into new File(webDir, 'www')
     // Local asset URLs must not carry the cache-busting query used on the website
     filesMatching('index.html') { filter { it.replaceAll(/\?v=\d+/, '') } }

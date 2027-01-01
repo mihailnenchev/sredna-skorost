@@ -13,7 +13,9 @@ let S = Engine.fresh();
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.trip) S = Object.assign(S, j); } catch (e) {}
 const BUILTIN = typeof BUILTIN_SECTIONS !== 'undefined' ? BUILTIN_SECTIONS : [];
 if (!S.lims) S.lims = {};
-const E = Engine.create(S, BUILTIN);
+const CAMS = typeof CAMERAS !== 'undefined' ? CAMERAS : [];
+if (S.cams == null) S.cams = true;
+const E = Engine.create(S, BUILTIN, CAMS);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
@@ -85,6 +87,7 @@ window.__nativeGps = state => { ui.gps = state; render(); };
 window.__nativeVoice = has => { bgVoice = has ? {} : null; render(); };
 function onEvent(e) {
   const lim = e.s && e.s.limit ? ` Ограничение ${e.s.limit}.` : '';
+  if (e.type === 'cam') say(`Камера след ${fmt(Math.max(50, Math.round(e.d / 50) * 50))} метра.${e.limit ? ' Ограничение ' + e.limit + '.' : ''}`, 2, 990);
   if (e.type === 'ahead') {
     ui.flashUntil = Date.now() + 60000;
     ui.flash = `Наближаваш „${e.s.name}“: след около ${fmt(Math.round(e.d / 50) * 50)} м.`;
@@ -160,6 +163,10 @@ function render() {
 
   $('v-now').textContent = v.speed == null || stale ? '–' : fmt(v.speed);
 
+  const cam = $('cam');
+  cam.hidden = !v.cam || stale;
+  if (v.cam) pill(cam, v.cam.limit && v.speed > v.cam.limit ? 'bad' : 'warn', `Камера след ${fmt(Math.round(v.cam.d / 10) * 10)} м${v.cam.limit ? ' · ограничение ' + v.cam.limit : ''}`);
+
   const sec = $('sec'), live = $('sec-live'), done = ui.done && now - ui.doneAt < 90000 ? ui.done : null;
   if (v.sec) {
     const x = v.sec, s = x.s;
@@ -222,6 +229,9 @@ function render() {
   $('sound-help').textContent = !S.sound ? 'Звукът е изключен. Включва се от бутона горе.'
     : !actx ? 'Натисни бутона „Звук“ горе веднъж след отваряне: браузърът пуска звук само след докосване.'
     : bgVoice ? 'Звукът е включен с български глас.' : 'Звукът е включен. Телефонът няма български глас, затова ще чуваш само сигнали: един при вход, три бързи при превишена средна, два при изход.';
+  $('cams').setAttribute('aria-pressed', !!S.cams);
+  $('cams').textContent = S.cams ? 'Камери: вкл.' : 'Камери: изкл.';
+  $('cams-help').textContent = `Предупреждава за ${CAMS.length} стационарни камери от OpenStreetMap (данни от ${typeof CAMERAS_VERSION !== 'undefined' ? CAMERAS_VERSION : '–'}), когато са напред по посоката ти. Списъкът се попълва от доброволци и е непълен. Мобилни полицейски камери не се засичат.`;
   document.querySelectorAll('#tol-unit button').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === S.tol.unit));
   $('tol-help').textContent = S.tol.v > 0 ? `При ограничение 90 ще предупреждавам над ${fmt(Engine.eff(S, 90), 1)} км/ч средна.` : 'Без толеранс: предупреждавам точно над ограничението. Стойността я решаваш ти.';
 
@@ -291,6 +301,7 @@ $('log-export').addEventListener('click', () => {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
+$('cams').addEventListener('click', () => { S.cams = !S.cams; save(); render(); });
 $('tol-v').value = S.tol.v || '';
 $('tol-v').addEventListener('input', e => { const n = Number(e.target.value.trim().replace(',', '.')); S.tol.v = n > 0 && n <= 50 ? n : 0; save(); render(); });
 $('tol-unit').addEventListener('click', e => { const b = e.target.closest('[data-unit]'); if (b) { S.tol.unit = b.dataset.unit; save(); render(); } });

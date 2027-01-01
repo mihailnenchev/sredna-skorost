@@ -10,6 +10,7 @@ on:
       - 'app.js'
       - 'engine.js'
       - 'sections.js'
+      - 'cameras.js'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
