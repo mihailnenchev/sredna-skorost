@@ -52,7 +52,7 @@ const E = Engine.create(S, BUILTIN, CAMS);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', tab: 'drive', hud: false, newVer: '', bkMsg: '', tripSum: null, tripSumUntil: 0, lastMoveAt: Date.now(), carGoneAt: 0 };
+const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', tab: 'drive', powerAt: 0, userOff: false, hud: false, newVer: '', bkMsg: '', tripSum: null, tripSumUntil: 0, lastMoveAt: Date.now(), carGoneAt: 0 };
 const fmt = (n, d = 0) => n.toLocaleString(LOC(), { maximumFractionDigits: d });
 const km = m => fmt(m / 1000, m < 10000 ? 2 : 1);
 const tripSecs = t => !t.secs ? L('без отсечки', 'no sections') : L(`${t.secs} ${t.secs === 1 ? 'отсечка' : 'отсечки'}, ${t.over ? t.over + ' над ограничението' : 'всички под ограничението'}, най-висока средна ${fmt(t.max, 1)}`, `${t.secs} ${t.secs === 1 ? 'section' : 'sections'}, ${t.over ? t.over + ' over the limit' : 'all under the limit'}, highest average ${fmt(t.max, 1)}`);
@@ -150,6 +150,7 @@ function startGps() {
   if (NATIVE) { try { AndroidBridge.start(); } catch (e) {} return render(); }
   if (!navigator.geolocation) { ui.gps = 'none'; return render(); }
   if (ui.gps === 'paused') ui.gps = 'wait';
+  ui.userOff = false;
   ui.lastMoveAt = Date.now();
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = navigator.geolocation.watchPosition(p => {
@@ -208,7 +209,7 @@ function watchStatus(now) {
 async function keepAwake() {
   try { if ('wakeLock' in navigator && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && $('intro').hidden) { keepAwake(); startGps(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && $('intro').hidden && !ui.userOff) { keepAwake(); startGps(); } });
 
 /* ---------- Отсечки от OpenStreetMap ---------- */
 function parseOsm(json) {
@@ -500,6 +501,9 @@ function render() {
     : L('Ако отсечката я няма в картата, отбележи входа и изхода ѝ веднъж. Следващия път ще се засича сама.', 'If a section is not in the list, mark its entry and exit once. Next time it is detected automatically.');
   document.querySelectorAll('#mark-lim button').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.lim) === S.markLim));
 
+  $('power').textContent = ui.userOff ? L('Включи', 'Turn on') : now - ui.powerAt < 4000 ? L('Натисни пак за изключване', 'Tap again to turn off') : L('Изключи', 'Turn off');
+  $('power').classList.toggle('danger', !ui.userOff && now - ui.powerAt < 4000);
+
   const snd = $('sound');
   snd.setAttribute('aria-pressed', !!S.sound);
   snd.textContent = S.sound ? (actx ? L('Звук: вкл.', 'Sound: on') : L('Звук: натисни', 'Sound: tap')) : L('Звук: изкл.', 'Sound: off');
@@ -601,6 +605,18 @@ function renderIntro() {
 }
 $('intro-lang').addEventListener('click', () => { S.lang = S.lang === 'en' ? 'bg' : 'en'; applyLang(); renderIntro(); redraw(); });
 $('intro-go').addEventListener('click', () => { $('intro').hidden = true; S.sound = true; soundOn(); save(); render(); startGps(); keepAwake(); });
+
+/* ---------- Изключване: второ натискане за потвърждение, за да не стане случайно ---------- */
+$('power').addEventListener('click', () => {
+  const now = Date.now();
+  if (ui.userOff) { startGps(); keepAwake(); return render(); }
+  if (now - ui.powerAt > 4000) { ui.powerAt = now; return render(); }
+  ui.powerAt = 0; S.active = null; S.mark = null; archiveTrip(); save(); renderLists();
+  if (NATIVE) { try { AndroidBridge.stop(); } catch (e) {} return; }
+  if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (pip.on) { try { document.exitPictureInPicture(); } catch (e) {} }
+  ui.userOff = true; ui.gps = 'paused'; render();
+});
 
 /* ---------- Бутони ---------- */
 $('sound').addEventListener('click', () => {

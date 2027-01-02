@@ -143,3 +143,4 @@ main[data-tab="log"] [data-tab]:not([data-tab="log"]), main[data-tab="set"] [dat
 @media (orientation: landscape) and (min-width: 640px) {
   main .drive[data-tab] { display: flex !important; }
 }
+.chip.danger { border-color: var(--sign-red); color: var(--sign-red); }
