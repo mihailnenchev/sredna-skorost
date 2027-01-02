@@ -1,0 +1,7 @@
+Starting: Intent { cmp=bg.srednaskorost.app/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: bg.srednaskorost.app/.MainActivity
+TotalTime: 1185
+WaitTime: 1233
+Complete
