@@ -12,6 +12,8 @@ const TRIP_GAP = 30 * 60e3;      // след такава пауза започ�
 // В Android приложението GPS и звукът идват от телефона, не от браузъра
 const NATIVE = !!window.AndroidBridge;
 let S = Engine.fresh();
+let firstRun = true;
+try { firstRun = !localStorage.getItem(KEY); } catch (e) {}
 try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.trip) S = Object.assign(S, j); } catch (e) {}
 // Двуезичен текст: L('български', 'English')
 const L = (bg, en) => S.lang === 'en' ? en : bg;
@@ -50,7 +52,7 @@ const E = Engine.create(S, BUILTIN, CAMS);
 window.__E = E;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
-const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', hud: false, newVer: '', bkMsg: '', tripSum: null, tripSumUntil: 0, lastMoveAt: Date.now(), carGoneAt: 0 };
+const ui = { gps: 'wait', acc: null, lastFixAt: 0, done: null, doneAt: 0, flash: '', flashUntil: 0, data: '', camMsg: '', camMsgUntil: 0, osm: '', markMsg: '', markMsgUntil: 0, status: 'none', saidAt: 0, endSaid: '', tab: 'drive', hud: false, newVer: '', bkMsg: '', tripSum: null, tripSumUntil: 0, lastMoveAt: Date.now(), carGoneAt: 0 };
 const fmt = (n, d = 0) => n.toLocaleString(LOC(), { maximumFractionDigits: d });
 const km = m => fmt(m / 1000, m < 10000 ? 2 : 1);
 const tripSecs = t => !t.secs ? L('без отсечки', 'no sections') : L(`${t.secs} ${t.secs === 1 ? 'отсечка' : 'отсечки'}, ${t.over ? t.over + ' над ограничението' : 'всички под ограничението'}, най-висока средна ${fmt(t.max, 1)}`, `${t.secs} ${t.secs === 1 ? 'section' : 'sections'}, ${t.over ? t.over + ' over the limit' : 'all under the limit'}, highest average ${fmt(t.max, 1)}`);
@@ -174,7 +176,7 @@ function onEvent(e) {
     ui.flash = L(`Наближаваш „${nm(e.s)}“: след около ${d} м.`, `Approaching “${nm(e.s)}”: in about ${d} m.`);
     say(L(`След ${d2} метра започва отсечка за средна скорост.`, `Average speed section starts in ${d2} metres.`) + lim, 1, 660);
   }
-  if (e.type === 'enter') { ui.done = null; ui.flash = ''; ui.status = 'none'; ui.endSaid = ''; try { navigator.vibrate?.(200); } catch (x) {} say(L('Влизаш в отсечка.', 'Entering a section.') + lim, 1); }
+  if (e.type === 'enter') { setTab('drive'); ui.done = null; ui.flash = ''; ui.status = 'none'; ui.endSaid = ''; try { navigator.vibrate?.(200); } catch (x) {} say(L('Влизаш в отсечка.', 'Entering a section.') + lim, 1); }
   if (e.type === 'exit') {
     ui.done = e.e; ui.doneAt = Date.now(); try { navigator.vibrate?.([150, 100, 150]); } catch (x) {}
     const l = e.e.lim || e.e.limit, verdict = l ? (e.e.avg > l ? L(' Над ограничението.', ' Over the limit.') : L(' Под ограничението.', ' Under the limit.')) : '';
@@ -206,7 +208,7 @@ function watchStatus(now) {
 async function keepAwake() {
   try { if ('wakeLock' in navigator && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); startGps(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && $('intro').hidden) { keepAwake(); startGps(); } });
 
 /* ---------- Отсечки от OpenStreetMap ---------- */
 function parseOsm(json) {
@@ -536,7 +538,8 @@ function render() {
   $('upd').hidden = !ui.newVer;
   if (ui.newVer) $('upd-link').textContent = L(`Има нова версия ${ui.newVer}. Докосни, за да я свалиш.`, `Version ${ui.newVer} is available. Tap to download.`);
   $('bk-msg').textContent = ui.bkMsg || L('Копието съдържа твоите отсечки, камери, поправени ограничения, настройки и история. Зареждането добавя към наличното и не трие нищо.', 'The backup holds your sections, cameras, corrected limits, settings and history. Loading adds to what is there and deletes nothing.');
-  if ($('d-map').open) drawMap();
+  if (ui.tab === 'map') drawMap();
+  document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.go === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 
   const hud = $('hud');
   hud.hidden = !ui.hud;
@@ -575,6 +578,29 @@ function renderLists() {
   $('log-export').hidden = !S.log.length;
 }
 const redraw = () => { save(); render(); renderLists(); };
+
+/* ---------- Екрани и първо пускане ---------- */
+function setTab(t) {
+  if (ui.tab === t) return;
+  ui.tab = t; $('main').dataset.tab = t; window.scrollTo(0, 0); render();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) setTab(b.dataset.go); });
+function renderIntro() {
+  $('intro-h').textContent = L('Как работи', 'How it works');
+  const items = [
+    L('Засича сам входа и изхода на отсечките за средна скорост и показва средната ти спрямо ограничението.', 'Detects the entry and exit of average speed sections by itself and shows your average against the limit.'),
+    L('Предупреждава със звук и глас, когато средната мине над ограничението, и за стационарни камери напред.', 'Warns with sound and voice when the average goes over the limit, and about fixed cameras ahead.'),
+    NATIVE ? L('Ще поиска достъп до местоположението и до известията, за да мери и докато ползваш навигация или екранът е заключен.', 'It will ask for access to location and notifications, so it can measure while you use navigation or the screen is locked.')
+      : L('Ще поиска достъп до местоположението. Дръж страницата отворена и екрана включен, докато караш.', 'It will ask for access to location. Keep the page open and the screen on while you drive.'),
+    L('Местоположението остава в телефона: не се изпраща никъде, освен ако включиш опитното „Ограничение на пътя“.', 'Your location stays on the phone: it is sent nowhere unless you turn on the experimental “Road speed limit”.'),
+    L('Стойностите са ориентировъчни. Официалното измерване може да се различава.', 'Values are indicative. The official measurement may differ.')
+  ];
+  $('intro-list').innerHTML = items.map(t => `<li>${esc(t)}</li>`).join('');
+  $('intro-go').textContent = L('Започни', 'Start');
+  $('intro-lang').textContent = S.lang === 'en' ? 'Български' : 'English';
+}
+$('intro-lang').addEventListener('click', () => { S.lang = S.lang === 'en' ? 'bg' : 'en'; applyLang(); renderIntro(); redraw(); });
+$('intro-go').addEventListener('click', () => { $('intro').hidden = true; S.sound = true; soundOn(); save(); render(); startGps(); keepAwake(); });
 
 /* ---------- Бутони ---------- */
 $('sound').addEventListener('click', () => {
@@ -789,4 +815,8 @@ if (NATIVE) {
 
 let logLen = -1;
 setInterval(() => { autoStop(); render(); if (S.log.length !== logLen) { logLen = S.log.length; renderLists(); } }, 1000);
-applyLang(); render(); renderLists(); startGps(); keepAwake(); loadOsm(false); loadData(false); checkUpdate();
+applyLang(); render(); renderLists(); loadOsm(false); loadData(false); checkUpdate();
+let testMode = false;
+try { testMode = NATIVE && AndroidBridge.testMode(); } catch (e) {}
+// При първо пускане GPS тръгва след обяснението, за да е ясно защо се иска разрешение
+if (firstRun && !testMode) { renderIntro(); $('intro').hidden = false; save(); } else { startGps(); keepAwake(); }

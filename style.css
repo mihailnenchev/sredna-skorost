@@ -123,3 +123,23 @@ details[open] summary { margin-bottom: 4px; }
 #map { width: 100%; display: block; border: 1px solid var(--line); border-radius: 10px; touch-action: manipulation; }
 #upd a { color: var(--accent); font-weight: 700; }
 .native-only[hidden] { display: none !important; }
+/* Четири екрана с лента отдолу */
+main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+main[data-tab="drive"] [data-tab]:not([data-tab="drive"]), main[data-tab="map"] [data-tab]:not([data-tab="map"]),
+main[data-tab="log"] [data-tab]:not([data-tab="log"]), main[data-tab="set"] [data-tab]:not([data-tab="set"]) { display: none; }
+.tabbed > summary { display: none; }
+#tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+#tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px 9px; border: 0; background: none; color: var(--muted); font: 600 13px/1.2 var(--font-body); }
+#tabs button[aria-current="page"] { color: var(--accent); }
+.group { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.group:first-of-type { border-top: 0; padding-top: 0; }
+.group h2 { font: 800 19px/1.1 var(--font-display); text-transform: uppercase; margin: 0; }
+.group[hidden] { display: none; }
+#intro { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+#intro[hidden] { display: none; }
+#intro .card { max-width: 460px; gap: 16px; }
+#intro h2 { font: 800 28px/1.05 var(--font-display); text-transform: uppercase; margin: 0; }
+#intro ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+@media (orientation: landscape) and (min-width: 640px) {
+  main .drive[data-tab] { display: flex !important; }
+}

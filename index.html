@@ -10,10 +10,10 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
-<main>
+<main id="main" data-tab="drive">
   <header>
     <h1 id="title">Средна <span>скорост</span></h1>
     <div class="head-r">
@@ -25,7 +25,7 @@
 
   <p class="note" id="upd" hidden><a id="upd-link" href="#"></a></p>
 
-  <div class="drive">
+  <div class="drive" data-tab="drive">
     <div class="readout" id="now">
       <span class="label" data-en="Current speed">Скорост в момента</span>
       <div class="big"><span id="v-now">–</span><small data-en="km/h">км/ч</small><span class="sign road" id="road-limit" hidden aria-label="Ограничение на пътя"></span></div>
@@ -55,7 +55,7 @@
   </div>
 
   <div class="rest">
-    <div class="card">
+    <div class="card" data-tab="drive">
       <div class="trip-head">
         <span class="label" data-en="Trip">Пътуване</span>
         <button class="link" id="trip-reset" data-en="New trip">Ново пътуване</button>
@@ -69,31 +69,23 @@
       <p class="muted" id="trip-msg" role="status" hidden></p>
     </div>
 
-    <div class="card">
-      <span class="label" data-en="Record your own section">Запиши собствена отсечка</span>
-      <p class="muted" id="mark-help"></p>
-      <div class="seg" id="mark-lim" aria-label="Ограничение за новата отсечка">
-        <button data-lim="50">50</button><button data-lim="60">60</button><button data-lim="70">70</button><button data-lim="80">80</button><button data-lim="90">90</button><button data-lim="100">100</button><button data-lim="120">120</button><button data-lim="140">140</button>
-      </div>
-      <button class="btn" id="mark">Отбележи вход</button>
-      <button class="btn ghost" id="mark-cancel" hidden data-en="Cancel recording">Откажи записа</button>
-    </div>
-
-    <div class="card">
+    <div class="card" data-tab="drive">
       <span class="label" data-en="Missing camera">Липсваща камера</span>
       <p class="muted" id="cam-add-help"></p>
       <button class="btn ghost wide" id="cam-add" data-en="Camera here">Тук има камера</button>
     </div>
 
-    <details class="card" id="d-map">
+    <details class="card tabbed" id="d-map" data-tab="map" open>
       <summary><span class="label" data-en="Map">Карта</span></summary>
-      <div class="seg" id="map-zoom"><button data-z="10" data-en="20 km around me">20 км около мен</button><button data-z="50" data-en="100 km around me">100 км около мен</button><button data-z="all" data-en="Bulgaria">България</button></div>
+      <div class="seg" id="map-zoom"><button data-z="10" data-en="20 km">20 км</button><button data-z="50" data-en="100 km">100 км</button><button data-z="all" data-en="Bulgaria">България</button></div>
       <canvas id="map" aria-label="Карта на отсечките и камерите"></canvas>
       <p class="muted" id="map-info" role="status"></p>
     </details>
 
-    <details class="card" id="d-set">
+    <details class="card tabbed" id="d-set" data-tab="set" open>
       <summary><span class="label" data-en="Settings">Настройки</span></summary>
+      <div class="group">
+        <h2 data-en="Warnings">Предупреждения</h2>
       <div class="field">
         <label class="label" for="tol-v" data-en="Tolerance above the limit">Толеранс над ограничението</label>
         <div class="row">
@@ -110,6 +102,14 @@
         <div id="mycam-list" class="list"></div>
       </div>
       <div class="field">
+        <span class="label" data-en="Road speed limit (experimental)">Ограничение на пътя (опитно)</span>
+        <div class="row"><button class="chip" id="road" aria-pressed="false">Ограничение на пътя: изкл.</button></div>
+        <p class="muted" data-en="While you drive, asks OpenStreetMap for the road speed limit and warns when you exceed it. Needs internet. The data comes from volunteers and may be missing or wrong.">Докато караш, пита OpenStreetMap какво е ограничението на пътя и предупреждава, ако го превишиш. Иска интернет. Данните са от доброволци и може да липсват или да са грешни.</p>
+      </div>
+      </div>
+      <div class="group">
+        <h2 data-en="Vehicle and speed">Превозно средство и скорост</h2>
+      <div class="field">
         <span class="label" data-en="Vehicle">Превозно средство</span>
         <div class="seg" id="vehicle"><button data-v="car" data-en="Car">Лек автомобил</button><button data-v="motorcycle" data-en="Motorcycle">Мотоциклет</button><button data-v="bus" data-en="Bus">Автобус</button><button data-v="truck" data-en="Truck">Камион</button></div>
         <p class="muted" data-en="Sets the limit in the built-in sections.">Определя ограничението във вградените отсечки.</p>
@@ -119,6 +119,9 @@
         <div class="row"><input class="in" id="corr" inputmode="decimal" autocomplete="off" style="max-width:90px"></div>
         <p class="muted" id="corr-help"></p>
       </div>
+      </div>
+      <div class="group">
+        <h2 data-en="Display">Екран</h2>
       <div class="field">
         <span class="label" data-en="Theme">Тема</span>
         <div class="seg" id="theme"><button data-theme="auto" data-en="System">Системна</button><button data-theme="light" data-en="Light">Светла</button><button data-theme="dark" data-en="Dark">Тъмна</button><button data-theme="sun" data-en="Dark after sunset">Тъмна след залез</button></div>
@@ -127,11 +130,9 @@
         <span class="label">Език / Language</span>
         <div class="seg" id="lang"><button data-lang="bg">Български</button><button data-lang="en">English</button></div>
       </div>
-      <div class="field">
-        <span class="label" data-en="Road speed limit (experimental)">Ограничение на пътя (опитно)</span>
-        <div class="row"><button class="chip" id="road" aria-pressed="false">Ограничение на пътя: изкл.</button></div>
-        <p class="muted" data-en="While you drive, asks OpenStreetMap for the road speed limit and warns when you exceed it. Needs internet. The data comes from volunteers and may be missing or wrong.">Докато караш, пита OpenStreetMap какво е ограничението на пътя и предупреждава, ако го превишиш. Иска интернет. Данните са от доброволци и може да липсват или да са грешни.</p>
       </div>
+      <div class="group">
+        <h2 data-en="Window and automation">Прозорче и автоматика</h2>
       <div class="field" id="native-set" hidden>
         <span class="label" data-en="Floating window">Плаващо прозорче</span>
         <div class="row"><button class="chip" id="ov" aria-pressed="false">Прозорче: изкл.</button></div>
@@ -146,6 +147,9 @@
         <div class="row"><button class="chip" id="autostop" aria-pressed="false"></button></div>
         <p class="muted" id="autostop-help"></p>
       </div>
+      </div>
+      <div class="group">
+        <h2 data-en="Data">Данни</h2>
       <div class="field">
         <span class="label" data-en="Lists of sections and cameras">Списъци с отсечки и камери</span>
         <p class="muted" id="data-status"></p>
@@ -157,9 +161,20 @@
         <div class="row"><button class="btn ghost" id="bk-save" data-en="Save backup">Запази копие</button><button class="btn ghost" id="bk-load" data-en="Load backup">Зареди копие</button></div>
         <input type="file" id="bk-file" accept="application/json,.json" hidden>
       </div>
+      </div>
     </details>
 
-    <details class="card" id="d-secs">
+    <div class="card" data-tab="map">
+      <span class="label" data-en="Record your own section">Запиши собствена отсечка</span>
+      <p class="muted" id="mark-help"></p>
+      <div class="seg" id="mark-lim" aria-label="Ограничение за новата отсечка">
+        <button data-lim="50">50</button><button data-lim="60">60</button><button data-lim="70">70</button><button data-lim="80">80</button><button data-lim="90">90</button><button data-lim="100">100</button><button data-lim="120">120</button><button data-lim="140">140</button>
+      </div>
+      <button class="btn" id="mark">Отбележи вход</button>
+      <button class="btn ghost" id="mark-cancel" hidden data-en="Cancel recording">Откажи записа</button>
+    </div>
+
+    <details class="card tabbed" id="d-secs" data-tab="map" open>
       <summary><span class="label" data-en="Sections">Отсечки</span> <span class="muted" id="secs-count"></span></summary>
       <p class="muted" id="builtin-note"></p>
       <details id="d-builtin"><summary><span class="label" data-en="View and correct the limits">Виж и поправи ограниченията</span></summary><div id="builtin-list" class="list"></div></details>
@@ -182,7 +197,7 @@
       </form>
     </details>
 
-    <details class="card" id="d-log">
+    <details class="card tabbed" id="d-log" data-tab="log" open>
       <summary><span class="label" data-en="History">История</span> <span class="muted" id="log-count"></span></summary>
       <div id="stats-wrap" hidden><span class="label" data-en="By section (average of all passes)">По отсечки (средна от всички минавания)</span><div id="stats" class="list"></div><span class="label" data-en="All passes">Всички минавания</span></div>
       <div id="log" class="list"></div>
@@ -193,17 +208,31 @@
       </div>
     </details>
 
-    <p class="note" id="apk" hidden><a id="apk-link" href="#" data-en="Download the Android app (APK, latest version)">Свали приложението за Android (APK, последна версия)</a></p>
-    <p class="note" id="note"></p>
+    <p class="note" id="apk" data-tab="set" hidden><a id="apk-link" href="#" data-en="Download the Android app (APK, latest version)">Свали приложението за Android (APK, последна версия)</a></p>
+    <p class="note" id="note" data-tab="drive"></p>
   </div>
 </main>
+<nav id="tabs" aria-label="Екрани">
+  <button data-go="drive"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-5"/></svg><span data-en="Drive">Каране</span></button>
+  <button data-go="map"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span data-en="Map">Карта</span></button>
+  <button data-go="log"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg><span data-en="History">История</span></button>
+  <button data-go="set"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span data-en="Settings">Настройки</span></button>
+</nav>
+<div id="intro" hidden>
+  <div class="card">
+    <h2 id="intro-h"></h2>
+    <ul id="intro-list"></ul>
+    <button class="btn" id="intro-go"></button>
+    <button class="link" id="intro-lang"></button>
+  </div>
+</div>
 <div id="hud" hidden>
   <div id="hud-in"><b id="hud-v">–</b><span id="hud-s"></span></div>
   <div id="hud-bar"><button class="chip" id="hud-flip">Обърни</button><button class="chip" id="hud-close">Затвори</button></div>
 </div>
-<script src="sections.js?v=9"></script>
-<script src="cameras.js?v=9"></script>
-<script src="engine.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="sections.js?v=10"></script>
+<script src="cameras.js?v=10"></script>
+<script src="engine.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

@@ -240,6 +240,10 @@ public class MainActivity extends Activity {
             LocationService.update(null, null, null, null);
         }
 
+        /** True when started by the emulator test, which cannot tap through the introduction. */
+        @JavascriptInterface
+        public boolean testMode() { return getIntent() != null && getIntent().getBooleanExtra("overlay", false); }
+
         @JavascriptInterface
         public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
