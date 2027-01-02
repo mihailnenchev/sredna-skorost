@@ -43,6 +43,15 @@ public class LocationService extends Service implements LocationListener {
     private static volatile boolean appVisible = true;
     private static String big = "–", small = "км/ч", state = "idle";
 
+    // Android Auto: pairs of title and text for the rows on the car display, and the screen to redraw when they change
+    static volatile String[] car;
+    static volatile Runnable carListener;
+
+    static void setCar(String[] rows) {
+        car = rows;
+        MAIN.post(() -> { Runnable r = carListener; if (r != null) { try { r.run(); } catch (RuntimeException ignored) { } } });
+    }
+
     // Floating window shown over other apps while ours is in the background
     private LinearLayout bubble;
     private TextView bubbleBig, bubbleSmall, bubbleCam;

@@ -118,7 +118,23 @@ function archiveTrip() {
 }
 
 /* ---------- GPS ---------- */
-let watchId = null, statusText = '', bubbleText = '', statusAt = 0;
+let watchId = null, statusText = '', bubbleText = '', carText = '', statusAt = 0;
+// Редовете за екрана на колата (Android Auto): заглавие и текст за всеки ред
+function carRows(v) {
+  const x = v.sec, sp = `${v.speed == null ? '–' : fmt(shown(v.speed))} ${KMH()}`;
+  const camTxt = v.cam ? `${L('Камера след', 'Camera in')} ${fmt(Math.round(v.cam.d / 10) * 10)} ${M()}${v.cam.limit ? L(' · ограничение ', ' · limit ') + v.cam.limit : ''}` : (S.road && road.limit ? `${L('Ограничение на пътя', 'Road limit')} ${road.limit}` : '');
+  if (x) {
+    const st = !x.s.limit ? L('Няма данни за ограничението', 'No limit data') : x.status === 'ok' ? L('Под ограничението си', 'Under the limit')
+      : x.status === 'bad' ? (x.target != null ? L(`Над ограничението. Карай до ${fmt(Math.floor(x.target))} км/ч.`, `Over the limit. Keep to ${fmt(Math.floor(x.target))} km/h.`) : L('Над ограничението', 'Over the limit')) : L('Изчислявам…', 'Calculating…');
+    return [`${L('Средна', 'Average')} ${x.avg == null ? '–' : fmt(x.avg)}${x.s.limit ? ' / ' + x.s.limit : ''} ${KMH()}`, st,
+      `${L('Скорост', 'Speed')} ${sp}`, camTxt,
+      nm(x.s), x.s.len ? L(`Остават ${km(Math.max(0, x.s.len - x.trav))} км · ${clock(x.el)}`, `${km(Math.max(0, x.s.len - x.trav))} km left · ${clock(x.el)}`) : `${km(x.trav)} ${KM()} · ${clock(x.el)}`];
+  }
+  const n = v.near, t = v.trip;
+  return [`${L('Скорост', 'Speed')} ${sp}`, camTxt,
+    n ? nm(n.s) : L('Няма отсечка наблизо', 'No section nearby'), n ? `${n.ahead ? L('Напред, на', 'Ahead,') : L('На', '')} ${km(n.d)} ${KM()}${n.s.limit ? L(' · ограничение ', ' · limit ') + n.s.limit : ''}`.trim() : '',
+    `${L('Пътуване', 'Trip')}: ${km(t.dist)} ${KM()} · ${clock(t.time)}`, t.avgM == null ? '' : `${L('Средна в движение', 'Moving average')} ${fmt(t.avgM, 1)} ${KMH()}`];
+}
 function bubble(v) {   // двата реда и цветът за плаващото прозорче и за HUD
   const x = v.sec;
   return {
@@ -143,6 +159,8 @@ function handleFix(f) {
       statusText = text; bubbleText = b.big + b.small; statusAt = now;
       try { AndroidBridge.update(text, b.big, b.small, b.state); } catch (e) {}
     }
+    const car = JSON.stringify(carRows(v));
+    if (car !== carText) { carText = car; try { AndroidBridge.car(car); } catch (e) {} }
   }
   save(); render();
 }

@@ -10,5 +10,9 @@
     <string name="tracking_en">Tracking speed by GPS</string>
     <string name="stop_en">Stop</string>
     <string name="car_connected_en">The car is connected. Tap to start measuring.</string>
+    <string name="car_open">Отвори „Средна скорост“ на телефона, за да започне измерването.</string>
+    <string name="car_open_en">Open the app on the phone to start measuring.</string>
+    <string name="car_open_btn">Отвори</string>
+    <string name="car_open_btn_en">Open</string>
     <color name="icon_bg">#101513</color>
 </resources>

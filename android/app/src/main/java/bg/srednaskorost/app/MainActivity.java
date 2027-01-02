@@ -216,7 +216,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (current == this) current = null;
+        if (current == this) { current = null; LocationService.setCar(null); }
         if (isFinishing()) stopService(new Intent(this, LocationService.class));
         if (tts != null) tts.shutdown();
         if (tone != null) tone.release();
@@ -261,6 +261,17 @@ public class MainActivity extends Activity {
                     js("window.__nativeSaved&&window.__nativeSaved(false)");
                 }
             });
+        }
+
+        /** Rows for the Android Auto screen: a JSON array of title, text, title, text... */
+        @JavascriptInterface
+        public void car(String json) {
+            try {
+                JSONArray arr = new JSONArray(json);
+                String[] rows = new String[Math.min(arr.length(), 8)];
+                for (int i = 0; i < rows.length; i++) rows[i] = arr.optString(i, "");
+                LocationService.setCar(rows);
+            } catch (Exception ignored) { }
         }
 
         @JavascriptInterface

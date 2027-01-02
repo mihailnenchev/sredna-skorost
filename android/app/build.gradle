@@ -40,3 +40,8 @@ tasks.register('copyWeb', Copy) {
     filesMatching('index.html') { filter { it.replaceAll(/\?v=\d+/, '') } }
 }
 preBuild.dependsOn copyWeb
+
+dependencies {
+    // Android Auto screen (templates drawn by the car's head unit)
+    implementation 'androidx.car.app:app:1.4.0'
+}
